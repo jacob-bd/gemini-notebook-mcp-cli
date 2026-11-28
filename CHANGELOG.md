@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.11] - 2026-11-28
+
+### Fixed
+
+- Chrome login and headless authentication drain browser error output so a noisy Chrome process can keep running. Startup failures report the latest diagnostic from a bounded 64 KiB buffer without waiting for Chrome helper processes to exit. Shutdown waits for Chrome to exit after a force-stop. ([#428](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/428))
+
+### Credits
+
+- Thanks to **@FFXFF1** for identifying the Chrome startup and shutdown problems and contributing the fix and regression tests in [#428](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/428).
+
 ## [0.16.10] - 2026-11-27
 
 ### Fixed

@@ -126,7 +126,9 @@ def test_launch_chrome_process_does_not_start_a_reader_on_popen_error(tmp_path):
 def test_launch_chrome_keeps_bounded_stderr_without_a_temp_file(tmp_path):
     real_popen = subprocess.Popen
     child_code = (
-        "import sys; sys.stderr.buffer.write(b'x' * 1048576); sys.stderr.flush(); sys.exit(1)"
+        "import sys; "
+        "sys.stderr.buffer.write(b'a' * 983040 + b'x' * 65536); "
+        "sys.stderr.flush(); sys.exit(1)"
     )
 
     def fake_popen(_args, **kwargs):
@@ -197,3 +199,24 @@ def test_windows_stderr_reader_reads_only_available_bytes():
         read.assert_not_called()
         assert read_available(8192) == b"line"
         read.assert_called_once_with(7, 4)
+
+
+def test_windows_stderr_capture_closes_on_broken_pipe():
+    peek = MagicMock(side_effect=[(4, 0), BrokenPipeError(109, "The pipe has been ended")])
+    windows_modules = {
+        "_winapi": SimpleNamespace(PeekNamedPipe=peek),
+        "msvcrt": SimpleNamespace(get_osfhandle=lambda _fd: 123),
+    }
+    with (
+        tempfile.TemporaryFile() as stream,
+        patch.object(cdp, "sys", SimpleNamespace(platform="win32")),
+        patch.dict(sys.modules, windows_modules),
+        patch.object(cdp, "os", SimpleNamespace(read=lambda _fd, _size: b"line")),
+    ):
+        capture = cdp._ChromeStderrCapture(stream)
+        try:
+            capture._thread.join(timeout=3)
+            assert stream.closed
+            assert capture.finish() == b"line"
+        finally:
+            capture.close()

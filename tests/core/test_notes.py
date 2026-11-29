@@ -75,6 +75,8 @@ def test_list_notes_filters_mind_maps():
                     ["note_1", ["note_1", "This is a regular note", {}, None, "Note Title"], 1],
                     # Mind map (has JSON with "children")
                     ["note_2", ["note_2", '{"children": []}', {}, None, "Mind Map"], 1],
+                    # A note whose text is a JSON object with scalar fields
+                    ["note_3", ["note_3", '{"children": 2, "nodes": 3}', {}, None, "Counts"], 1],
                 ],
                 12345678,
             ]
@@ -82,10 +84,9 @@ def test_list_notes_filters_mind_maps():
             mixin = NotesMixin(cookies={"test": "cookie"}, csrf_token="test")
             notes = mixin.list_notes("notebook_123")
 
-            # Should only return the note, not the mind map
-            assert len(notes) == 1
-            assert notes[0]["id"] == "note_1"
+            assert [note["id"] for note in notes] == ["note_1", "note_3"]
             assert notes[0]["title"] == "Note Title"
+            assert notes[1]["content"] == '{"children": 2, "nodes": 3}'
 
 
 def test_update_note_requires_notebook_id():

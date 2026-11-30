@@ -7,26 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.16.11] - 2026-11-28
+## [0.16.10] - 2026-11-30
 
 ### Fixed
 
-- Chrome login and headless authentication drain browser error output so a noisy Chrome process can keep running. Startup failures report the latest diagnostic from a bounded 64 KiB buffer without waiting for Chrome helper processes to exit. Shutdown waits for Chrome to exit after a force-stop. ([#428](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/428))
-
-### Credits
-
-- Thanks to **@FFXFF1** for identifying the Chrome startup and shutdown problems and contributing the fix and regression tests in [#428](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/428).
-
-## [0.16.10] - 2026-11-27
-
-### Fixed
-
-- Drive viewer downloads prompt users to sign in again when Google returns a sign-in response or HTTP 401. Other viewer errors retain the download failure message. Each viewer redirect is checked against the trusted HTTPS Google hosts before the request is sent. ([#425](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/425))
-- CLI/MCP parity checks recognize command groups on Typer 0.29. The CI job for newer Typer runs the parity checks alongside the login prompt tests. ([#426](https://github.com/jacob-bd/gemini-notebook-mcp-cli/issues/426), [#427](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/427))
-
-### Credits
-
-- Thanks to **@FFXFF1** for the Drive viewer download fix and **@goranai** for the Typer parity fix.
+- Data table creation falls back to NotebookLM chat when Studio rejects the request. It returns the Excel workbook created for that request, even when other tables are generated in the same notebook. Thanks to @lior-hammer for reporting the issue and to @Majedpro22 for the troubleshooting hints and fallback ([#429](https://github.com/jacob-bd/gemini-notebook-mcp-cli/issues/429), [#431](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/431), [#432](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/432)).
+- Notes that contain JSON with scalar `children` or `nodes` fields stay in the notes list. Thanks to @FFXFF1 ([#430](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/430)).
+- Chrome login and headless authentication drain browser error output to prevent startup hangs. Startup failures retain the latest 64 KiB of diagnostics, and shutdown waits for Chrome to exit after a force-stop. Thanks to @FFXFF1 ([#428](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/428)).
+- Drive viewer downloads prompt users to sign in again when Google returns a sign-in response or HTTP 401. Each viewer redirect is checked against trusted HTTPS Google hosts before the request is sent. Thanks to @FFXFF1 ([#425](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/425)).
+- CLI/MCP parity checks recognize command groups on Typer 0.29. CI runs the parity and login prompt checks against newer Typer versions. Thanks to @goranai ([#426](https://github.com/jacob-bd/gemini-notebook-mcp-cli/issues/426), [#427](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/427)).
 
 ## [0.16.9] - 2026-11-26
 

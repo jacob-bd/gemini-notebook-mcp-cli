@@ -274,6 +274,34 @@ class TestCreateArtifact:
         assert "SomeErrorDetail" in err.user_message
         assert "code 7" in err.user_message
 
+    def test_data_table_invalid_argument_points_to_chat_route(self, mock_client):
+        """Data table INVALID_ARGUMENT explains the removal and the Excel chat route."""
+        mock_client.create_data_table.side_effect = RPCError(
+            "API error (code 3): INVALID_ARGUMENT",
+            error_code=3,
+        )
+        with pytest.raises(ServiceError) as exc_info:
+            create_artifact(mock_client, "nb-1", "data_table", description="one row per item")
+
+        err = exc_info.value
+        assert "no longer offers" in err.user_message
+        assert err.hint is not None
+        assert "Excel" in err.hint
+        assert "data_table_xlsx" in err.hint
+
+    def test_other_artifact_invalid_argument_keeps_generic_message(self, mock_client):
+        """INVALID_ARGUMENT on other artifact types is not mistaken for the data table case."""
+        mock_client.create_infographic.side_effect = RPCError(
+            "API error (code 3): INVALID_ARGUMENT",
+            error_code=3,
+        )
+        with pytest.raises(ServiceError) as exc_info:
+            create_artifact(mock_client, "nb-1", "infographic")
+
+        err = exc_info.value
+        assert "no longer offers" not in err.user_message
+        assert err.hint is None
+
     def test_drift_error_propagates_verbatim(self, mock_client):
         """RPCDriftError must be wrapped in ServiceError but preserve its message."""
         mock_client.create_infographic.side_effect = RPCDriftError("izAoDd", ["wXbhsf", "ozz5Z"])

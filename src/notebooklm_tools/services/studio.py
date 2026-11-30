@@ -56,6 +56,16 @@ _CLASSIC_REPORT_FORMATS = frozenset(
 )
 _INTERACTIVE_REPORT_FORMAT = constants.REPORT_FORMAT_INTERACTIVE.lower()
 
+# batchexecute error code for INVALID_ARGUMENT. Studio type 9 (Data table) was
+# removed from the Studio panel and create_studio now rejects it with this code.
+_RPC_INVALID_ARGUMENT = 3
+_DATA_TABLE_CHAT_ROUTE_HINT = (
+    "Ask for an Excel file in the notebook chat instead, e.g. "
+    "'Create an Excel file with a table of ... One row per ...'. "
+    "The result appears as a data_table_xlsx artifact in 'nlm studio status', "
+    "which 'nlm download data-table' and 'nlm export to-sheets' can handle."
+)
+
 _CINEMATIC_FOCUS_HINT = (
     "Use --focus to pass creative direction (visual style, narrative, audience)."
 )
@@ -445,6 +455,15 @@ def create_artifact(
         formatted_error = (
             f"Google API error code {e.error_code} ({short_detail})" if short_detail else str(e)
         )
+        if artifact_type == "data_table" and e.error_code == _RPC_INVALID_ARGUMENT:
+            raise ServiceError(
+                f"Failed to create data_table: {formatted_error}",
+                user_message=(
+                    "Could not create data table: Gemini Notebook no longer offers "
+                    "Data table in Studio, so the request was rejected (INVALID_ARGUMENT)."
+                ),
+                hint=_DATA_TABLE_CHAT_ROUTE_HINT,
+            ) from e
         raise ServiceError(
             f"Failed to create {artifact_type}: {formatted_error}",
             user_message=f"Could not create {artifact_type.replace('_', ' ')} — {formatted_error}.",

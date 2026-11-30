@@ -1,4 +1,4 @@
-"""Tests for how studio create commands print service errors."""
+"""Tests for how studio create commands print service results and errors."""
 
 from unittest.mock import MagicMock, patch
 
@@ -69,3 +69,31 @@ def test_create_without_hint_keeps_rejected_fallback(runner, mock_client):
     assert result.exit_code == 1
     assert "Hint:" not in result.output
     assert "Try again later" in result.output
+
+
+def test_completed_create_prints_service_message(runner, mock_client):
+    service_result = {
+        "artifact_type": "data_table",
+        "artifact_id": "xlsx-1",
+        "status": "completed",
+        "message": "Data table created as an Excel file (Topics.xlsx) through the notebook chat.",
+    }
+    with (
+        patch(
+            "notebooklm_tools.cli.commands.studio.get_alias_manager", return_value=_identity_alias()
+        ),
+        patch("notebooklm_tools.cli.commands.studio.get_client", return_value=mock_client),
+        patch(
+            "notebooklm_tools.cli.commands.studio.studio_service.create_artifact",
+            return_value=service_result,
+        ),
+    ):
+        result = runner.invoke(
+            studio.data_table_app,
+            ["nb-1", "one row per item", "--confirm"],
+        )
+
+    assert result.exit_code == 0, result.output
+    assert "Excel file (Topics.xlsx)" in result.output
+    assert "generation started" not in result.output
+    assert "xlsx-1" in result.output

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -60,11 +61,16 @@ _INTERACTIVE_REPORT_FORMAT = constants.REPORT_FORMAT_INTERACTIVE.lower()
 # removed from the Studio panel and create_studio now rejects it with this code.
 _RPC_INVALID_ARGUMENT = 3
 _DATA_TABLE_CHAT_ROUTE_HINT = (
-    "Ask for an Excel file in the notebook chat instead, e.g. "
+    "Try asking for an Excel file in the notebook chat yourself, e.g. "
     "'Create an Excel file with a table of ... One row per ...'. "
     "The result appears as a data_table_xlsx artifact in 'nlm studio status', "
     "which 'nlm download data-table' and 'nlm export to-sheets' can handle."
 )
+# Chat fallback for data tables. A live request took ~105 s, close to the
+# default 120 s query timeout, so allow more time.
+_DATA_TABLE_CHAT_TIMEOUT = 300.0
+_DATA_TABLE_CHAT_POLL_ATTEMPTS = 10
+_DATA_TABLE_CHAT_POLL_INTERVAL = 3.0
 
 _CINEMATIC_FOCUS_HINT = (
     "Use --focus to pass creative direction (visual style, narrative, audience)."
@@ -435,7 +441,8 @@ def create_artifact(
             artifact_type=artifact_type,
             artifact_id=artifact_id,
             status=result.get("status", "in_progress"),
-            message=f"{artifact_type.replace('_', ' ').title()} generation started.",
+            message=result.get("message")
+            or f"{artifact_type.replace('_', ' ').title()} generation started.",
         )
 
     except (ValidationError, ServiceError):
@@ -455,15 +462,6 @@ def create_artifact(
         formatted_error = (
             f"Google API error code {e.error_code} ({short_detail})" if short_detail else str(e)
         )
-        if artifact_type == "data_table" and e.error_code == _RPC_INVALID_ARGUMENT:
-            raise ServiceError(
-                f"Failed to create data_table: {formatted_error}",
-                user_message=(
-                    "Could not create data table: Gemini Notebook no longer offers "
-                    "Data table in Studio, so the request was rejected (INVALID_ARGUMENT)."
-                ),
-                hint=_DATA_TABLE_CHAT_ROUTE_HINT,
-            ) from e
         raise ServiceError(
             f"Failed to create {artifact_type}: {formatted_error}",
             user_message=f"Could not create {artifact_type.replace('_', ' ')} — {formatted_error}.",
@@ -604,16 +602,119 @@ def _dispatch_create(
     elif artifact_type == "data_table":
         if not kwargs["description"]:
             raise ValidationError("description is required for data_table")
-        return client.create_data_table(
-            notebook_id,
-            source_ids=source_ids,
-            description=kwargs["description"],
-            language=kwargs["language"],
-        )
+        try:
+            return client.create_data_table(
+                notebook_id,
+                source_ids=source_ids,
+                description=kwargs["description"],
+                language=kwargs["language"],
+            )
+        except RPCError as e:
+            if e.error_code != _RPC_INVALID_ARGUMENT:
+                raise
+            logger.info(
+                "Studio rejected data table creation (INVALID_ARGUMENT); "
+                "falling back to the notebook chat Excel route"
+            )
+            return _create_data_table_via_chat(
+                client,
+                notebook_id,
+                source_ids,
+                description=kwargs["description"],
+                language=kwargs["language"],
+            )
 
     # validate_artifact_type() above raises ValidationError for unknown types,
     # so execution never reaches this point. Make the exhaustiveness explicit.
     raise ValidationError(f"Unhandled artifact type: {artifact_type}")
+
+
+def _data_table_chat_prompt(description: str, language: str) -> str:
+    """Build the notebook chat request that makes Gemini Notebook write an Excel table."""
+    prompt = (
+        "Create an Excel file (.xlsx) with a data table built from the sources. "
+        f"Table description: {description.strip()}"
+    )
+    if language:
+        prompt += f"\nWrite the table in the language with BCP-47 code '{language}'."
+    return prompt
+
+
+def _create_data_table_via_chat(
+    client: NotebookLMClient,
+    notebook_id: str,
+    source_ids: list[str],
+    *,
+    description: str,
+    language: str,
+) -> dict[str, Any]:
+    """Create a data table by asking the notebook chat for an Excel file.
+
+    Studio no longer accepts type 9 (Data table), but a chat request for an
+    Excel file still produces a type 10 ``data_table_xlsx`` artifact. Snapshot
+    the existing artifacts, send the request in a new conversation, then poll
+    for the new spreadsheet.
+
+    Raises:
+        ServiceError: If the chat request fails or no new Excel file appears.
+    """
+    existing_ids = {a.get("artifact_id") for a in client.poll_studio_status(notebook_id)}
+
+    try:
+        answer = client.query(
+            notebook_id,
+            _data_table_chat_prompt(description, language),
+            source_ids=source_ids,
+            new_conversation=True,
+            timeout=_DATA_TABLE_CHAT_TIMEOUT,
+        )
+    except (ResourceExhaustedError, RPCDriftError):
+        raise
+    except Exception as e:
+        raise ServiceError(
+            f"Data table chat request failed: {type(e).__name__}: {e}",
+            user_message=(
+                "Could not create data table: Gemini Notebook no longer offers Data table "
+                "in Studio, and the notebook chat request for an Excel file failed."
+            ),
+            hint=_DATA_TABLE_CHAT_ROUTE_HINT,
+        ) from e
+
+    for attempt in range(_DATA_TABLE_CHAT_POLL_ATTEMPTS):
+        new_tables = [
+            a
+            for a in client.poll_studio_status(notebook_id)
+            if a.get("artifact_id") not in existing_ids and a.get("type") == "data_table_xlsx"
+        ]
+        if new_tables:
+            table = new_tables[0]
+            filename = table.get("download_filename") or table.get("title") or "Excel file"
+            return {
+                "artifact_id": table["artifact_id"],
+                "notebook_id": notebook_id,
+                "type": "data_table_xlsx",
+                "status": table.get("status", "in_progress"),
+                "title": table.get("title"),
+                "message": (
+                    f"Data table created as an Excel file ({filename}) through the notebook chat."
+                ),
+            }
+        if attempt < _DATA_TABLE_CHAT_POLL_ATTEMPTS - 1:
+            time.sleep(_DATA_TABLE_CHAT_POLL_INTERVAL)
+
+    answer_text = (answer or {}).get("answer", "") if isinstance(answer, dict) else ""
+    excerpt = " ".join(answer_text.split())[:200]
+    raise ServiceError(
+        "Data table chat request finished but no new data_table_xlsx artifact appeared.",
+        user_message=(
+            "Could not create data table: the notebook chat answered but no Excel file "
+            "appeared in Studio." + (f' Chat answer: "{excerpt}"' if excerpt else "")
+        ),
+        hint=(
+            "The file may still appear: check 'nlm studio status'. Otherwise try a more "
+            "specific description, e.g. 'One row per ... with columns ...'."
+        ),
+    )
 
 
 def _create_mind_map(

@@ -1421,6 +1421,25 @@ params = [
 
 **Note:** Data table options appear at position 18 in the content array, requiring 14 nulls after the sources.
 
+### Chat Route Fallback (Data table removed from Studio)
+
+As of 2026-11, the web UI no longer lists Data table in the Studio panel and
+`R7cb6c` rejects type 9 with `INVALID_ARGUMENT` (error code 3) for every
+payload variant tried (issue #429). Asking the notebook chat for an Excel file
+still works and produces a **type 10** artifact (`data_table_xlsx`).
+
+`create_artifact(..., "data_table")` therefore falls back on code 3:
+
+1. Snapshot artifact IDs with the status RPC.
+2. Send a chat query in a new conversation, e.g. "Create an Excel file (.xlsx)
+   with a data table built from the sources. Table description: ...".
+   Verified live: the query took ~105 s, and the answer names the new `.xlsx`
+   file it published to Studio.
+3. Poll the status RPC for a new `data_table_xlsx` artifact and return its ID.
+   It was already `completed` when the query returned.
+
+The fallback adds one turn to the notebook's chat history.
+
 ---
 
 ## Mind Map RPCs

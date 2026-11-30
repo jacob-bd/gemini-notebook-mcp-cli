@@ -127,7 +127,10 @@ def _run_create(
             console.print(f"  ID: {result.get('artifact_id', 'unknown')}")
             console.print(f"  Title: {result.get('title', 'Mind Map')}")
         else:
-            console.print(f"[green]✓[/green] {label.title()} generation started")
+            if result.get("status") == "completed" and result.get("message"):
+                console.print(f"[green]✓[/green] {result['message']}")
+            else:
+                console.print(f"[green]✓[/green] {label.title()} generation started")
             console.print(f"  Artifact ID: {result.get('artifact_id', 'unknown')}")
             console.print(f"\n[dim]Run 'nlm studio status {notebook_id}' to check progress.[/dim]")
     except (ValidationError, ServiceError) as e:

@@ -537,6 +537,11 @@ nlm create data-table <notebook-id> "Extract all dates and events" --confirm
 # DESCRIPTION is REQUIRED as second argument
 ```
 
+If Studio rejects data tables (removed from the Studio panel), the command
+asks the notebook chat for an Excel file instead and returns the new
+`data_table_xlsx` artifact (takes 1-2 minutes, adds one chat turn). Download it
+with `nlm download data-table <notebook-id> --id <artifact-id>`.
+
 ### Studio Commands (Artifact Management)
 
 **Noun-First:**

@@ -817,7 +817,11 @@ Create a data table for notebook [notebook_id]:
 - confirm: True
 ```
 
-**Expected:** Data table generation started.
+**Expected:** Data table generation started. On accounts where Studio rejects
+type 9 (Data table removed from Studio), the call falls back to the notebook
+chat and returns a completed `data_table_xlsx` artifact: "Data table created as
+an Excel file (...) through the notebook chat." This takes 1-2 minutes and adds
+one chat turn to the notebook.
 
 ---
 

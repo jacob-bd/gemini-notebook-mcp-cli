@@ -2,6 +2,7 @@
 
 import json
 from unittest.mock import MagicMock
+from uuid import UUID
 
 import pytest
 
@@ -696,6 +697,7 @@ class TestDataTableChatFallback:
     def fast_polling(self, monkeypatch):
         monkeypatch.setattr(studio_module, "_DATA_TABLE_CHAT_POLL_INTERVAL", 0)
         monkeypatch.setattr(studio_module, "_DATA_TABLE_CHAT_POLL_ATTEMPTS", 3)
+        monkeypatch.setattr(studio_module, "uuid4", lambda: UUID(hex="123456789abc" + "0" * 20))
 
     @pytest.fixture
     def rejected_client(self, mock_client):
@@ -719,7 +721,8 @@ class TestDataTableChatFallback:
     def test_returns_new_excel_artifact(self, rejected_client):
         old = self._artifact("old-xlsx")
         new = self._artifact("new-xlsx")
-        rejected_client.poll_studio_status.side_effect = [[old], [old, new]]
+        new["download_filename"] = "nlm-data-table-123456789abc.xlsx"
+        rejected_client.poll_studio_status.return_value = [old, new]
 
         result = create_artifact(
             rejected_client,
@@ -732,21 +735,53 @@ class TestDataTableChatFallback:
         assert result["artifact_type"] == "data_table"
         assert result["artifact_id"] == "new-xlsx"
         assert result["status"] == "completed"
-        assert "Excel file (new-xlsx.xlsx)" in result["message"]
+        assert "Excel file (nlm-data-table-123456789abc.xlsx)" in result["message"]
 
         args, kwargs = rejected_client.query.call_args
         assert args[0] == "nb-1"
         assert "Excel file" in args[1]
+        assert '"nlm-data-table-123456789abc.xlsx"' in args[1]
         assert "One row per topic" in args[1]
         assert "'de'" in args[1]
         assert kwargs["source_ids"] == ["src-1", "src-2"]
         assert kwargs["new_conversation"] is True
         assert kwargs["timeout"] == studio_module._DATA_TABLE_CHAT_TIMEOUT
 
+    def test_ignores_other_requests_workbook(self, rejected_client):
+        unrelated = self._artifact("another-request")
+        requested = self._artifact("requested")
+        requested["download_filename"] = "nlm-data-table-123456789abc.xlsx"
+        rejected_client.poll_studio_status.return_value = [unrelated, requested]
+
+        result = create_artifact(rejected_client, "nb-1", "data_table", description="desc")
+
+        assert result["artifact_id"] == "requested"
+
+    def test_detailed_invalid_argument_does_not_use_chat(self, rejected_client):
+        rejected_client.create_data_table.side_effect = RPCError(
+            "API error (code 3): Notebook has too many sources",
+            error_code=3,
+            detail_type="type.googleapis.com/UserDisplayableError",
+        )
+
+        with pytest.raises(ServiceError) as exc_info:
+            create_artifact(rejected_client, "nb-1", "data_table", description="desc")
+
+        assert "Notebook has too many sources" in exc_info.value.user_message
+        rejected_client.query.assert_not_called()
+
+    def test_whitespace_only_description_does_not_create_artifact(self, rejected_client):
+        with pytest.raises(ValidationError, match="description is required"):
+            create_artifact(rejected_client, "nb-1", "data_table", description="  ")
+
+        rejected_client.create_data_table.assert_not_called()
+        rejected_client.query.assert_not_called()
+
     def test_ignores_existing_and_non_excel_artifacts_until_table_appears(self, rejected_client):
         old = self._artifact("old-xlsx")
         report = self._artifact("new-report", artifact_type="report")
         new = self._artifact("new-xlsx", status="in_progress")
+        report["title"] = new["title"] = "nlm-data-table-123456789abc.xlsx"
         rejected_client.poll_studio_status.side_effect = [
             [old],
             [old, report],
@@ -760,17 +795,16 @@ class TestDataTableChatFallback:
         assert rejected_client.poll_studio_status.call_count == 3
 
     def test_no_new_excel_file_raises_with_chat_answer(self, rejected_client):
-        rejected_client.poll_studio_status.return_value = []
+        rejected_client.poll_studio_status.return_value = [self._artifact("another-request")]
 
         with pytest.raises(ServiceError) as exc_info:
             create_artifact(rejected_client, "nb-1", "data_table", description="desc")
 
         err = exc_info.value
-        assert "no Excel file" in err.user_message
+        assert "expected Excel file" in err.user_message
         assert "I created Topics.xlsx in Studio." in err.user_message
         assert "nlm studio status" in err.hint
-        # 1 snapshot + 3 polls
-        assert rejected_client.poll_studio_status.call_count == 4
+        assert rejected_client.poll_studio_status.call_count == 3
 
     def test_chat_request_failure_raises_with_manual_route_hint(self, rejected_client):
         rejected_client.poll_studio_status.return_value = []
@@ -780,7 +814,7 @@ class TestDataTableChatFallback:
             create_artifact(rejected_client, "nb-1", "data_table", description="desc")
 
         err = exc_info.value
-        assert "no longer offers Data table" in err.user_message
+        assert "Studio rejected the request" in err.user_message
         assert "chat request for an Excel file failed" in err.user_message
         assert "Excel file in the notebook chat yourself" in err.hint
 

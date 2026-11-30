@@ -1428,15 +1428,14 @@ As of 2026-11, the web UI no longer lists Data table in the Studio panel and
 payload variant tried (issue #429). Asking the notebook chat for an Excel file
 still works and produces a **type 10** artifact (`data_table_xlsx`).
 
-`create_artifact(..., "data_table")` therefore falls back on code 3:
+`create_artifact(..., "data_table")` falls back on code 3 when Google supplies
+no more specific error detail:
 
-1. Snapshot artifact IDs with the status RPC.
-2. Send a chat query in a new conversation, e.g. "Create an Excel file (.xlsx)
-   with a data table built from the sources. Table description: ...".
-   Verified live: the query took ~105 s, and the answer names the new `.xlsx`
-   file it published to Studio.
-3. Poll the status RPC for a new `data_table_xlsx` artifact and return its ID.
-   It was already `completed` when the query returned.
+1. Ask the notebook chat in a new conversation to create an Excel file with a
+   unique filename from the selected sources.
+2. Poll Studio for a `data_table_xlsx` artifact with that filename and return its
+   ID. Matching the filename keeps overlapping requests from returning each
+   other's files.
 
 The fallback adds one turn to the notebook's chat history.
 
@@ -1645,7 +1644,9 @@ for item in items:
     content = item[1][1]
     try:
         parsed = json.loads(content)
-        if "children" in parsed or "nodes" in parsed:
+        if isinstance(parsed, dict) and any(
+            isinstance(parsed.get(key), (list, dict)) for key in ("children", "nodes")
+        ):
             # It's a mind map
         else:
             # It's a note

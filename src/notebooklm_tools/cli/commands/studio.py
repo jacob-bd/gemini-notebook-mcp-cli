@@ -135,7 +135,10 @@ def _run_create(
             handle_error(e, json_output=True)
         msg = e.user_message if isinstance(e, ServiceError) else str(e)
         console.print(f"[red]Error:[/red] {msg}")
-        if isinstance(e, ServiceError) and "rejected" in str(e):
+        hint = getattr(e, "hint", None)
+        if hint:
+            console.print(f"\n[dim]Hint: {hint}[/dim]")
+        elif isinstance(e, ServiceError) and "rejected" in str(e):
             console.print("[dim]Try again later or create from NotebookLM UI for diagnosis.[/dim]")
         raise typer.Exit(1) from e
     except NLMError as e:

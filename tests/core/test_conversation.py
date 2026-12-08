@@ -138,12 +138,88 @@ class TestGetConversationTurns:
             self._answer_turn("a1", 100, "First answer"),
             self._query_turn("q1", 100, "First question"),
         ]
-        with patch.object(mixin, "_call_rpc", return_value=[raw_turns, "token"]):
+        with patch.object(mixin, "_call_rpc", return_value=[raw_turns, None]):
             result = mixin.get_conversation_turns("nb-123", "conv-abc")
 
         assert result == [
             {"turn": 1, "query": "First question", "answer": "First answer"},
             {"turn": 2, "query": "Second question", "answer": "Second answer"},
+        ]
+
+    def test_follows_continuation_token_across_pages(self):
+        """The second element of the response is a continuation token. It must
+        be passed back in the request to fetch the older page instead of
+        silently dropping every turn beyond the first page."""
+        mixin = self._make_mixin()
+        newest_page = [
+            self._answer_turn("a2", 200, "Second answer"),
+            self._query_turn("q2", 200, "Second question"),
+        ]
+        oldest_page = [
+            self._answer_turn("a1", 100, "First answer"),
+            self._query_turn("q1", 100, "First question"),
+        ]
+        with patch.object(
+            mixin, "_call_rpc", side_effect=[[newest_page, "t1"], [oldest_page, None]]
+        ) as mock_rpc:
+            result = mixin.get_conversation_turns("nb-123", "conv-abc")
+
+        assert result == [
+            {"turn": 1, "query": "First question", "answer": "First answer"},
+            {"turn": 2, "query": "Second question", "answer": "Second answer"},
+        ]
+        assert mock_rpc.call_count == 2
+        assert len(mock_rpc.call_args_list[0].args[1]) == 5
+        assert mock_rpc.call_args_list[1].args[1][5] == "t1"
+
+    def test_stops_when_continuation_token_repeats(self):
+        """A server that keeps returning the same token must not loop forever."""
+        mixin = self._make_mixin()
+        page = [
+            self._answer_turn("a1", 100, "First answer"),
+            self._query_turn("q1", 100, "First question"),
+        ]
+        with patch.object(
+            mixin, "_call_rpc", side_effect=[[page, "t1"], [page, "t1"]]
+        ) as mock_rpc:
+            mixin.get_conversation_turns("nb-123", "conv-abc")
+
+        assert mock_rpc.call_count == 2
+
+    def test_stops_at_page_bound(self, monkeypatch):
+        """A server that always returns a fresh token is cut off at the bound."""
+        from notebooklm_tools.core import conversation as conversation_module
+
+        monkeypatch.setattr(conversation_module, "_MAX_CONVERSATION_TURN_PAGES", 3)
+        mixin = self._make_mixin()
+        page = [
+            self._answer_turn("a1", 100, "First answer"),
+            self._query_turn("q1", 100, "First question"),
+        ]
+        tokens = iter(["t1", "t2", "t3", "t4"])
+        with patch.object(
+            mixin, "_call_rpc", side_effect=lambda *args, **kwargs: [page, next(tokens)]
+        ) as mock_rpc:
+            mixin.get_conversation_turns("nb-123", "conv-abc")
+
+        assert mock_rpc.call_count == 3
+
+    def test_returns_fetched_pages_when_later_page_fails(self):
+        """If an older page errors, keep the turns already fetched."""
+        mixin = self._make_mixin()
+        newest_page = [
+            self._answer_turn("a2", 200, "Second answer"),
+            self._query_turn("q2", 200, "Second question"),
+        ]
+        with patch.object(
+            mixin,
+            "_call_rpc",
+            side_effect=[[newest_page, "t1"], Exception("network error")],
+        ):
+            result = mixin.get_conversation_turns("nb-123", "conv-abc")
+
+        assert result == [
+            {"turn": 1, "query": "Second question", "answer": "Second answer"}
         ]
 
     def test_returns_none_on_empty_turns(self):

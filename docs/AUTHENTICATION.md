@@ -686,7 +686,7 @@ No action required from users.
 
 ## Security Notes
 
-- Cookies are stored locally in `~/.notebooklm-mcp-cli/profiles/<name>/auth.json`
+- Cookies are stored locally in `~/.notebooklm-mcp-cli/profiles/<name>/cookies.json` (File mode; Protected mode keeps them encrypted in `credentials.enc`)
 - Each browser profile contains your Google login for Gemini Notebook
 - Never share your `auth.json` files or commit them to version control
 - The `cookies.txt` file in the repo is a template - don't commit real cookies

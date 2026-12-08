@@ -75,7 +75,8 @@ nlm login
 ```
 
 Your Google cookies are extracted from a managed browser session and
-cached in `~/.notebooklm-mcp-cli/profiles/default/auth.json`. The
+cached in `~/.notebooklm-mcp-cli/profiles/default/cookies.json` (File
+mode; Protected mode keeps them encrypted). The
 `nlm login --check` command verifies that the cached creds still work.
 
 ### 3. Register the new MCP server

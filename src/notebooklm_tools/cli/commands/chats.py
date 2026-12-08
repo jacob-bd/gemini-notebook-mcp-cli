@@ -110,7 +110,7 @@ def chats_export(
                 f"[green]✓[/green] Exported chat transcript to [cyan]{data['file_path']}[/cyan]"
             )
         else:
-            console.print(data["content"])
+            typer.echo(data["content"])
     except (ServiceError, NLMError) as e:
         handle_error(e)
 

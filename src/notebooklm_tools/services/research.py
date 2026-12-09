@@ -333,6 +333,17 @@ def poll_research(
     Raises:
         ServiceError: If the poll fails
     """
+    # Reject explicit malformed IDs before calling any client, including
+    # customized clients that may not implement core's fail-closed contract.
+    # None alone signals query-only / unfiltered discovery.
+    if task_id is not None and (
+        not isinstance(task_id, str) or not task_id.strip() or task_id != task_id.strip()
+    ):
+        raise ValidationError(
+            "Exact, unmodified research task ID is required.",
+            user_message="Provide a nonblank, unmodified research task ID.",
+        )
+
     blocking = max_wait > 0
     started = time.monotonic() if blocking else 0
     deadline = started + max_wait if blocking else 0

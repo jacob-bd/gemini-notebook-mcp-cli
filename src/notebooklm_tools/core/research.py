@@ -100,6 +100,23 @@ class ResearchMixin(BaseClient):
         Returns:
             Dict with status, sources, and summary when complete
         """
+        # None means discovery; an explicitly supplied invalid ID must never
+        # fall through to query-only or first-task selection.
+        if target_task_id is not None and (
+            not isinstance(target_task_id, str)
+            or not target_task_id.strip()
+            or target_task_id != target_task_id.strip()
+        ):
+            return {
+                "status": "no_research",
+                "task_id": None,
+                "error_code": "invalid_research_task_id",
+                "message": "An exact, unmodified research task ID is required.",
+                "sources": [],
+                "source_count": 0,
+                "report": "",
+            }
+
         # Poll params: [null, null, "notebook_id"]
         params = [None, None, notebook_id]
         result = self._call_rpc(self.RPC_POLL_RESEARCH, params, f"/notebook/{notebook_id}")
@@ -184,7 +201,7 @@ class ResearchMixin(BaseClient):
                 }
             )
 
-        if target_task_id:
+        if target_task_id is not None:
             # Deep research may change its provider ID (issues #69/#106), but
             # a requested ID is an identity boundary, not a selection hint.
             # Returning a different task could disclose or import its sources.

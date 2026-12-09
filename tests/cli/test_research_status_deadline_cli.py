@@ -1,5 +1,6 @@
 """Research status CLI bounds elapsed time and prevents zero-interval polling."""
 
+import re
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -21,9 +22,11 @@ def test_invalid_status_poll_options_rejected_before_client(arguments, expected)
         patch.object(research, "get_alias_manager") as aliases,
         patch.object(research, "get_client") as client,
     ):
-        result = CliRunner().invoke(research.app, ["status", "book", *arguments])
+        result = CliRunner().invoke(research.app, ["status", "book", *arguments], color=True)
     assert result.exit_code != 0
-    assert expected in result.output
+    message = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+    assert "Invalid value" in message
+    assert expected in message
     aliases.assert_not_called()
     client.assert_not_called()
 

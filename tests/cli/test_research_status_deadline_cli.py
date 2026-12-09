@@ -11,9 +11,9 @@ from notebooklm_tools.cli.commands import research
 @pytest.mark.parametrize(
     "arguments,expected",
     [
-        (["--poll-interval", "0"], "positive number"),
-        (["--poll-interval", "-3"], "positive number"),
-        (["--max-wait", "-1"], "zero or more"),
+        (["--poll-interval", "0"], "--poll-interval"),
+        (["--poll-interval", "-3"], "--poll-interval"),
+        (["--max-wait", "-1"], "--max-wait"),
     ],
 )
 def test_invalid_status_poll_options_rejected_before_client(arguments, expected):

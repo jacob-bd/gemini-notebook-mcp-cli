@@ -187,11 +187,13 @@ def check_status(
     poll_interval: int = typer.Option(
         30,
         "--poll-interval",
+        min=1,
         help="Seconds between status checks",
     ),
     max_wait: int = typer.Option(
         300,
         "--max-wait",
+        min=0,
         help="Maximum seconds to wait (0 for single check)",
     ),
     profile: str | None = typer.Option(None, "--profile", "-p", help="Profile to use"),
@@ -203,13 +205,6 @@ def check_status(
     Use --max-wait 0 for a single status check.
     """
     try:
-        if poll_interval <= 0:
-            raise typer.BadParameter(
-                "Must be a positive number of seconds.", param_hint="--poll-interval"
-            )
-        if max_wait < 0:
-            raise typer.BadParameter("Must be zero or more seconds.", param_hint="--max-wait")
-
         notebook_id = get_alias_manager().resolve(notebook_id)
         if task_id:
             task_id = get_alias_manager().resolve(task_id)

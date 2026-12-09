@@ -118,13 +118,22 @@ def _parse_citation_numbers(report: str) -> set[int]:
 
 
 def _parse_bibliography_urls(report: str) -> dict[int, str]:
-    """Parse trailing numbered bibliography lines into citation-number URLs."""
-    bibliography: dict[int, str] = {}
+    """Resolve only unambiguous numbered bibliography entries to unique URLs.
+
+    A repeated number with conflicting URLs, a numbered line without a URL,
+    or a line containing multiple distinct URLs is insufficient authorization
+    for a non-idempotent cited-only import.
+    """
+    candidates: defaultdict[int, set[str]] = defaultdict(set)
     for match in _BIBLIOGRAPHY_LINE_RE.finditer(report):
+        number = int(match.group(1))
         urls = _extract_urls(match.group(2))
-        if urls:
-            bibliography[int(match.group(1))] = urls[-1]
-    return bibliography
+        candidates[number].add(urls[0] if len(urls) == 1 else "")
+    return {
+        number: next(iter(urls))
+        for number, urls in candidates.items()
+        if len(urls) == 1 and "" not in urls
+    }
 
 
 def _source_url(source: object) -> str:
@@ -160,40 +169,29 @@ def _is_importable_source(source: object) -> bool:
 
 
 def _derive_cited_source_positions(report: str, sources: list[object]) -> set[int]:
-    """Resolve report citations to source list positions."""
+    """Authorize only sources identified by an unambiguous numbered citation.
+
+    Explicit inline [n] markers must resolve to exactly one numbered
+    bibliography URL, which in turn must identify exactly one source. URLs
+    elsewhere in the report and title prose are not citation authorization.
+    """
     if not report or not sources:
         return set()
 
     url_to_positions = _source_positions_by_url(sources)
-    strong_positions: set[int] = set()
     bibliography = _parse_bibliography_urls(report)
-
-    for citation_number in _parse_citation_numbers(report):
+    # Ignore numbered bibliography entries themselves when finding inline
+    # references. A reference list without a citation in the report body
+    # cannot authorize an import.
+    body = _BIBLIOGRAPHY_LINE_RE.sub("", report)
+    cited_positions: set[int] = set()
+    for citation_number in _parse_citation_numbers(body):
         url = bibliography.get(citation_number)
-        if url:
-            strong_positions.update(url_to_positions.get(url, []))
-
-    for url in _extract_urls(report):
-        strong_positions.update(url_to_positions.get(url, []))
-
-    cited_positions = set(strong_positions)
-    report_lower = report.lower()
-    title_to_positions: defaultdict[str, list[int]] = defaultdict(list)
-    for position, source in enumerate(sources):
-        title = _source_title(source).lower()
-        if len(title) >= 8:
-            title_to_positions[title].append(position)
-
-    for title, positions in title_to_positions.items():
-        # Use whitespace/boundary anchors to prevent substring false positives
-        # (e.g. "analysis" matching inside "psychoanalysis"). We avoid \b because
-        # it fails when titles start or end with non-word characters like ( ) [ ].
-        pattern = rf"(?:^|\s){re.escape(title)}(?:\s|$)"
-        if re.search(pattern, report_lower) and not any(
-            position in strong_positions for position in positions
-        ):
-            cited_positions.update(positions)
-
+        if not url:
+            continue
+        positions = url_to_positions.get(url, [])
+        if len(positions) == 1:
+            cited_positions.add(positions[0])
     return cited_positions
 
 

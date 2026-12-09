@@ -8,8 +8,15 @@ from notebooklm_tools.services.errors import ValidationError
 from notebooklm_tools.services.research import import_research
 
 
+@pytest.fixture(autouse=True)
+def isolated_claim_storage(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOTEBOOKLM_MCP_CLI_PATH", str(tmp_path / "synthetic-storage"))
+
+
 def _client(sources, report):
     client = MagicMock()
+    client._profile_name = "synthetic-profile"
+    client._is_env_auth = False
     client.poll_research.return_value = {
         "status": "completed",
         "task_id": "task-1",

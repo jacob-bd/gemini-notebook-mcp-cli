@@ -492,6 +492,14 @@ def import_research(
     Raises:
         ServiceError: If import fails or no sources available
     """
+    # A manual import is a non-idempotent write. Never use alias, query, or
+    # provider fallback results as authority to import another research task.
+    if not isinstance(task_id, str) or not task_id.strip() or task_id != task_id.strip():
+        raise ValidationError(
+            "Exact, unmodified research task ID is required.",
+            user_message="Provide the original, unmodified research task ID.",
+        )
+
     try:
         research_result = client.poll_research(
             notebook_id=notebook_id,
@@ -500,10 +508,20 @@ def import_research(
     except Exception as e:
         raise ServiceError(f"Failed to retrieve research results: {e}") from e
 
-    if not research_result or research_result.get("status") == "no_research":
+    if not isinstance(research_result, dict) or research_result.get("status") != "completed":
         raise ServiceError(
             "Research task not found or not completed.",
-            user_message="Research task not found. Ensure the task has completed.",
+            user_message="Research task not found or incomplete. Wait until it completes.",
+        )
+
+    returned_task_id = research_result.get("task_id")
+    if returned_task_id != task_id:
+        raise ServiceError(
+            "Research task identity mismatch; import was not attempted.",
+            user_message=(
+                "The provider returned a different research task ID. "
+                "Reconcile task identity before importing sources."
+            ),
         )
 
     all_sources = research_result.get("sources", [])
@@ -542,7 +560,7 @@ def import_research(
     try:
         result = client.import_research_sources(
             notebook_id=notebook_id,
-            task_id=research_result.get("task_id", task_id),
+            task_id=task_id,
             sources=sources_to_import,
             timeout=timeout,
         )

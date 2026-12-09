@@ -2,6 +2,7 @@
 """StudioMixin for NotebookLM client - studio content creation and status."""
 
 import contextlib
+import html
 from typing import Any, Protocol, cast
 
 from . import constants
@@ -224,11 +225,13 @@ class StudioMixin(BaseClient):
             self.STUDIO_TYPE_AUDIO,
             self.STUDIO_TYPE_VIDEO,
             self.STUDIO_TYPE_COMIC,
+            self.STUDIO_TYPE_DATA_TABLE_XLSX,
         ):
             # Interactive reports and their embedded elements report code 2
             # (queued/generating) before flipping to 3 (completed). Verified
-            # live for the report and every element kind, and for comics
-            # (2-15 min generation). Audio with media URLs at code 2 is handled
+            # live for the report and every element kind, for comics
+            # (2-15 min generation), and for type-10 interactive sites
+            # (2-5 min generation). Audio with media URLs at code 2 is handled
             # above as completed.
             return "queued"
 
@@ -543,11 +546,33 @@ class StudioMixin(BaseClient):
         elif is_quiz:
             artifact_type = "quiz"
         elif type_code == self.STUDIO_TYPE_DATA_TABLE_XLSX:
-            artifact_type = (
-                "data_table_xlsx"
-                if mime_type == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                else "file"
+            file_metadata = (
+                artifact_data[24]
+                if len(artifact_data) > 24 and isinstance(artifact_data[24], list)
+                else None
             )
+            site_config = (
+                file_metadata[5]
+                if file_metadata and len(file_metadata) > 5 and isinstance(file_metadata[5], list)
+                else None
+            )
+            if mime_type == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" or (
+                isinstance(download_filename, str) and download_filename.lower().endswith(".xlsx")
+            ):
+                artifact_type = "data_table_xlsx"
+            elif (
+                mime_type == "text/html"
+                or (
+                    isinstance(download_filename, str)
+                    and download_filename.lower().endswith(".html")
+                )
+                or (site_config and site_config[0] == constants.SITE_PIPELINE_WEB_CRAFT)
+            ):
+                artifact_type = "site"
+                if isinstance(title, str):
+                    title = html.unescape(title)
+            else:
+                artifact_type = "file"
         else:
             artifact_type = _STUDIO_TYPE_NAMES.get(cast(int, type_code), "unknown")
         status = self._normalize_studio_status(artifact_data)
@@ -605,6 +630,20 @@ class StudioMixin(BaseClient):
                 options = payload[0]
                 if options and isinstance(options[0], str) and options[0].strip():
                     custom_instructions = options[0].strip()
+
+        elif type_code == self.STUDIO_TYPE_DATA_TABLE_XLSX and len(artifact_data) > 24:
+            # Interactive sites store options at artifact_data[24][5]:
+            # [pipeline_code (1 = web craft), steering_prompt, language_code, True]
+            file_metadata = artifact_data[24]
+            if isinstance(file_metadata, list) and len(file_metadata) > 5:
+                site_options = file_metadata[5]
+                if (
+                    isinstance(site_options, list)
+                    and len(site_options) > 1
+                    and isinstance(site_options[1], str)
+                    and site_options[1].strip()
+                ):
+                    custom_instructions = site_options[1].strip()
 
         return {
             "artifact_id": artifact_id,
@@ -1097,6 +1136,68 @@ class StudioMixin(BaseClient):
                 "style": constants.COMIC_STYLES.get_name(comic_style_code),
                 "length": constants.COMIC_LENGTHS.get_name(comic_length_code),
                 "orientation": "portrait" if portrait else "landscape",
+                "language": language,
+            }
+
+        return None
+
+    def create_site(
+        self,
+        notebook_id: str,
+        source_ids: list[str] | None = None,
+        *,
+        language: str = "en",
+        focus_prompt: str = "",
+    ) -> dict[str, Any] | None:
+        """Create an interactive site (self-contained HTML web app) from notebook sources.
+
+        Payload (``R7cb6c``, ``params = [[2], notebook_id, content]``), with
+        ``content`` of length 25:
+          - ``content[2]``: type code 10 (``STUDIO_TYPE_SITE``)
+          - ``content[3]``: sources as ``[[[id]], [[id]], ...]``
+          - ``content[24]``: ``[None, None, None, None, None, [1, prompt, language, True]]``
+            where ``1`` is the ``content_studio_web_craft`` pipeline code.
+
+        Validation belongs to the service layer; this method only builds the payload.
+        """
+        if source_ids is None:
+            source_ids = self._get_all_source_ids(notebook_id)
+
+        if not source_ids:
+            raise ValueError(
+                f"No sources found in notebook {notebook_id}. Add sources before creating studio content."
+            )
+
+        sources_nested = [[[sid]] for sid in source_ids]
+        site_options = [
+            constants.SITE_PIPELINE_WEB_CRAFT,
+            focus_prompt or None,
+            language,
+            True,
+        ]
+
+        content: list[Any] = [None] * 25
+        content[2] = self.STUDIO_TYPE_SITE
+        content[3] = sources_nested
+        content[24] = [None, None, None, None, None, site_options]
+
+        params = [[2], notebook_id, content]
+
+        result = self._call_rpc(self.RPC_CREATE_STUDIO, params, f"/notebook/{notebook_id}")
+
+        if result and isinstance(result, list) and len(result) > 0:
+            artifact_data = result[0]
+            artifact_id = (
+                artifact_data[0]
+                if isinstance(artifact_data, list) and len(artifact_data) > 0
+                else None
+            )
+
+            return {
+                "artifact_id": artifact_id,
+                "notebook_id": notebook_id,
+                "type": "site",
+                "status": self._normalize_studio_status(artifact_data),
                 "language": language,
             }
 

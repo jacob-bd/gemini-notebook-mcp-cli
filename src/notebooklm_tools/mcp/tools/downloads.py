@@ -23,7 +23,7 @@ def download_artifact(
 
     Unified download tool replacing 9 separate download tools.
     Supports all artifact types: audio, video, report, mind_map, slide_deck,
-    infographic, data_table, file, quiz, flashcards, comic.
+    infographic, data_table, file, site, quiz, flashcards, comic.
 
     Args:
         notebook_id: Notebook UUID
@@ -37,6 +37,8 @@ def download_artifact(
             - data_table: Data Table (CSV)
             - data_table_xlsx: Data Table Excel export (XLSX)
             - file: Generic Studio file export
+            - site: Interactive site / web app (HTML). Sites take 2-5 minutes to
+              generate, so use wait=True with wait_timeout>=600 right after creating one.
             - quiz: Quiz (json|markdown|html)
             - flashcards: Flashcards (json|markdown|html)
             - comic: Comic (PDF). Comics take 2-15 minutes to generate, so use

@@ -21,7 +21,7 @@ NO_RESEARCH_GRACE_SECONDS = 90
 # Delay between those retries (capped by poll_interval so callers can ask for faster).
 NO_RESEARCH_RETRY_INTERVAL = 5
 
-_CITATION_MARKER_RE = re.compile(r"\[([0-9][0-9\s,;\-\u2013\u2014]*)\]")
+_CITATION_MARKER_RE = re.compile(r"\[(?:cite:\s*)?([0-9][0-9\s,;\-\u2013\u2014]*)\]", re.IGNORECASE)
 _BIBLIOGRAPHY_LINE_RE = re.compile(r"^\s*(\d+)\.\s+(.+)$", re.MULTILINE)
 _URL_RE = re.compile(r"https?://[^\s<>\])]+")
 _TRAILING_URL_CHARS = ".,;:!?)]}"
@@ -168,12 +168,14 @@ def _derive_cited_source_positions(report: str, sources: list[object]) -> set[in
     strong_positions: set[int] = set()
     bibliography = _parse_bibliography_urls(report)
 
-    for citation_number in _parse_citation_numbers(report):
+    citation_numbers = _parse_citation_numbers(report)
+    for citation_number in citation_numbers:
         url = bibliography.get(citation_number)
         if url:
             strong_positions.update(url_to_positions.get(url, []))
 
-    for url in _extract_urls(report):
+    bare_url_text = _BIBLIOGRAPHY_LINE_RE.sub("", report) if citation_numbers else report
+    for url in _extract_urls(bare_url_text):
         strong_positions.update(url_to_positions.get(url, []))
 
     cited_positions = set(strong_positions)
@@ -280,14 +282,16 @@ def start_research(
         raise ServiceError(f"Failed to start research: {e}") from e
 
     if result:
-        return {
-            "task_id": result.get("task_id", ""),
-            "notebook_id": result.get("notebook_id", notebook_id),
-            "query": query,
-            "source": source,
-            "mode": mode,
-            "message": "Research started. Use research_status to check progress.",
-        }
+        task_id = result.get("task_id")
+        if isinstance(task_id, str) and task_id.strip():
+            return {
+                "task_id": task_id.strip(),
+                "notebook_id": result.get("notebook_id", notebook_id),
+                "query": query,
+                "source": source,
+                "mode": mode,
+                "message": "Research started. Use research_status to check progress.",
+            }
 
     raise ServiceError(
         "Research start returned no data",
@@ -333,6 +337,24 @@ def poll_research(
     Raises:
         ServiceError: If the poll fails
     """
+    if poll_interval < 1:
+        raise ValidationError(
+            f"poll_interval must be >= 1, got {poll_interval}",
+            user_message=f"Poll interval must be at least 1 second (got {poll_interval}).",
+        )
+    if max_wait < 0:
+        raise ValidationError(
+            f"max_wait must be >= 0, got {max_wait}",
+            user_message=f"Max wait must be 0 or greater (got {max_wait}).",
+        )
+    if task_id is not None:
+        task_id = task_id.strip()
+        if not task_id:
+            raise ValidationError(
+                "task_id cannot be empty",
+                user_message="Task ID cannot be blank.",
+            )
+
     blocking = max_wait > 0
     started = time.monotonic() if blocking else 0
     deadline = started + max_wait if blocking else 0
@@ -415,6 +437,11 @@ def poll_research(
             imported = None
             import_state = "guard_unavailable"
             import_error = "import_task_mismatch"
+        elif not result.get("sources"):
+            # Nothing to import — avoid writing an unconfirmed claim file when no
+            # import RPC is ever attempted.
+            imported = False
+            import_state = "not_attempted"
         else:
             imported, import_state, import_error = import_once(
                 client,
@@ -519,13 +546,17 @@ def import_research(
             all_sources,
         )
         cited_sources = [
-            source for position, source in enumerate(all_sources) if position in cited_positions
+            source
+            for position, source in enumerate(all_sources)
+            if position in cited_positions and _is_importable_source(source)
         ]
-        sources_to_import = (
-            cited_sources
-            if cited_sources and any(_is_importable_source(source) for source in cited_sources)
-            else all_sources
-        )
+        if not cited_sources:
+            raise ValidationError(
+                "No importable cited sources found for cited_only import.",
+                user_message="No importable cited sources were found for this research task.",
+                hint="Omit --cited-only / cited_only to import all discovered sources, or pass specific --indices / source_indices.",
+            )
+        sources_to_import = cited_sources
     elif source_indices is not None:
         sources_to_import = [
             all_sources[idx] for idx in source_indices if 0 <= idx < len(all_sources)

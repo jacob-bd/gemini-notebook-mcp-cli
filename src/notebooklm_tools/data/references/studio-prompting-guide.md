@@ -25,6 +25,7 @@ Use when the request is clear enough to infer settings from context.
 
 **NOT fast track — always guided:**
 - **`video_format=cinematic`** — quota-limited (~2/day Pro); requires full creative brief + one-line quota note, even if user says "make a cinematic video" — except inside an approved/delegated interactive-report plan (see Precedence for report elements).
+- **`artifact_type=site`** (Interactive Sites / HTML web apps) — always consult the user before building and follow **[interactive-sites-guide.md](interactive-sites-guide.md)** (silent recon → 3 tailored creative concepts if open-ended → bold art direction + detailed structured spec → `studio_create(confirm=True)`).
 
 **Behavior:**
 1. Silently infer context (see [Silent inference sources](#silent-inference-sources-for-fast-track))
@@ -44,6 +45,7 @@ Use when quality would suffer without a pause, or the user opts in.
 - Vague request with no inferable goal ("make something cool")
 - High-stakes deliverable (client deck, public infographic, branded report)
 - **Any cinematic video request** — except inside an approved/delegated interactive-report plan (see Precedence for report elements).
+- **Any interactive site (`site`) request** — see [interactive-sites-guide.md](interactive-sites-guide.md) (always guided: silent source recon → 1-turn creative proposal/confirmation → full structured spec).
 - Empty notebook or no usable sources
 - User asks: "help me craft this", "walk me through", "show me the prompt first"
 
@@ -63,9 +65,10 @@ Use when quality would suffer without a pause, or the user opts in.
 
 | Phrase | Mode |
 |--------|------|
-| "just generate it", "fast", "skip questions" | Force fast track (except cinematic → still guided) |
+| "just generate it", "fast", "skip questions" | Force fast track (except cinematic & interactive site → still guided unless user already approved full spec) |
 | "help me craft", "show prompt", "walk me through" | Force guided |
 | "cinematic video" | **Always guided** + quota warning — except inside an approved/delegated interactive-report plan (see Precedence for report elements). |
+| "interactive site" / "web app" (`site`) | **Always guided** — silent recon → 1-turn concepts/preferences → full structured spec ([interactive-sites-guide.md](interactive-sites-guide.md)). |
 
 ---
 
@@ -73,7 +76,7 @@ Use when quality would suffer without a pause, or the user opts in.
 
 ```
 User requests Studio artifact
-  → Classify: fast track or guided? (cinematic → always guided)
+  → Classify: fast track or guided? (cinematic & interactive site → always guided)
   → If notebook empty: stop, add sources first (only hard blocker)
   → Silently infer context (user message → notebook title → notebook_describe if needed)
   → If 5+ sources and focused topic: pass source_ids (no question — infer from request)
@@ -169,6 +172,7 @@ Use to validate output without bothering the user.
 | **Quiz** | MC questions on requested topics | Refine `focus_prompt`; non-MC needs chat, not Studio (report elements: see Precedence) |
 | **Flashcards** | Cards match requested type mix | Refine focus; export CSV if needed (report elements: see Precedence) |
 | **Data table** | All columns present; N/A not invented numbers | Tighten column schema in `description` |
+| **Interactive site** | `status=completed`; downloaded `.html` passes JS syntax check, renders requested widgets, facts/quiz keys match sources | Patch small bugs locally in `.html`; for structural changes rebuild with full cumulative `focus_prompt` (see `interactive-sites-guide.md`) |
 
 **Do not offer iteration proactively on success.** Only iterate when status=failed, user is dissatisfied, or slides need targeted `studio_revise`.
 
@@ -184,6 +188,7 @@ Run mentally; do not present as a questionnaire.
 | Topic is narrow + many sources | Pass `source_ids` without asking |
 | Non-English content | Set `language` (BCP-47) |
 | Cinematic video | **Always guided** + one-line quota note — except inside an approved/delegated interactive-report plan (see Precedence for report elements). |
+| Interactive site (`site`) | **Always guided** — read [interactive-sites-guide.md](interactive-sites-guide.md); silent recon → 1-turn creative proposal/confirmation → full structured brief. |
 | Repeat/branded work | Consider `chat_configure` — optional, not blocking |
 
 **Skip:** manual Drive stale/sync checks (auto-sync handles this).
@@ -325,6 +330,19 @@ Narrow `source_ids` when the notebook covers unrelated topics.
 
 Tell the user to proofread bubble text and check facts against the sources
 before sharing, and not to ask for real people as characters without consent.
+
+---
+
+## Interactive Site (`artifact_type=site`)
+
+**Full craft & blueprint guide:** **[interactive-sites-guide.md](interactive-sites-guide.md)** — **MUST read before creating or revising any site.**
+
+**Parameters:** `focus_prompt` (REQUIRED), `language` (BCP-47), `source_ids`
+
+- **Always guided:** Silently inspect sources first (`notebook_describe` + `notebook_get` / `source_list_drive(skip_freshness=True)` / targeted `notebook_query`), propose 3 creative notebook-specific concepts when open-ended, confirm audience/widgets/visual mood/language in one turn, and write a rich, structured Markdown spec (350–900+ words).
+- **Default to bold, creative, visually impressive art direction** (dramatic dark `aurora` studio, vibrant chromatic `bauhaus`/arcade kids exhibits, rich editorial showcases, custom inline SVGs, HTML5 Canvas playgrounds, optional Web Audio SFX + confetti for games/learning). Never default to sterile flat/minimal prompts unless explicitly requested.
+- **No in-place edits:** Revisions rebuild from scratch and cannot see prior sites. Patch tiny fixes locally in the downloaded `.html`; for major changes, read `custom_instructions` from `studio_status(notebook_id, artifact_id=<site-id>, include_details=True)` and pass a complete cumulative standalone brief.
+- **Privacy & verification:** Download via `download_artifact(notebook_id, artifact_type="site", output_path="app.html", artifact_id=..., wait=True, wait_timeout=600)`, spot-check facts/quiz keys against sources, and warn that NotebookLM's built-in Share exposes the whole notebook (share/host the `.html` instead for sensitive data).
 
 ## Infographic (`artifact_type=infographic`)
 

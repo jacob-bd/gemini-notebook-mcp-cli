@@ -96,6 +96,8 @@ def _streaming_download(
         raise typer.Exit(1) from None
     except ServiceError as e:
         err_console.print(f"[red]Error:[/red] {e.user_message}")
+        if e.hint:
+            err_console.print(f"[dim]Hint: {e.hint}[/dim]")
         raise typer.Exit(1) from e
     except Exception as e:
         handle_error(e)
@@ -135,6 +137,8 @@ def _simple_download(
         raise typer.Exit(1) from None
     except ServiceError as e:
         err_console.print(f"[red]Error:[/red] {e.user_message}")
+        if e.hint:
+            err_console.print(f"[dim]Hint: {e.hint}[/dim]")
         raise typer.Exit(1) from e
     except Exception as e:
         handle_error(e)
@@ -177,6 +181,8 @@ def _interactive_download(
         raise typer.Exit(1) from None
     except ServiceError as e:
         err_console.print(f"[red]Error:[/red] {e.user_message}")
+        if e.hint:
+            err_console.print(f"[dim]Hint: {e.hint}[/dim]")
         raise typer.Exit(1) from e
     except ValueError as e:
         err_console.print(f"[red]Error:[/red] {e}")
@@ -247,7 +253,7 @@ def download_all_cmd(
         None,
         "--types",
         "-t",
-        help="Comma-separated artifact types (default: all). Example: video,slide_deck,mind_map,report",
+        help="Comma-separated artifact types (default: all). Example: video,slide_deck,mind_map,report,site,comic",
     ),
     slide_format: str = typer.Option(
         "pdf", "--slide-format", help="Slide deck format: pdf (default) or pptx"
@@ -334,6 +340,8 @@ def download_all_cmd(
                 result = _run(_progress_factory, _on_notebook)
     except ServiceError as e:
         err_console.print(f"[red]Error:[/red] {e.user_message}")
+        if e.hint:
+            err_console.print(f"[dim]Hint: {e.hint}[/dim]")
         raise typer.Exit(1) from e
     except Exception as e:
         handle_error(e)
@@ -544,6 +552,18 @@ def download_file(
 ):
     """Download a generic Studio file export."""
     _simple_download(notebook_id, "file", output, artifact_id, "file.bin")
+
+
+@app.command("site")
+def download_site(
+    notebook_id: str = typer.Argument(..., help="Notebook ID"),
+    output: str | None = typer.Option(
+        None, "--output", "-o", help="Output path (default: ./{notebook_id}_site.html)"
+    ),
+    artifact_id: str | None = typer.Option(None, "--id", help="Specific artifact ID"),
+):
+    """Download an interactive site (self-contained HTML web app)."""
+    _simple_download(notebook_id, "site", output, artifact_id, "site.html")
 
 
 # --- Interactive format downloads (quiz/flashcards) ---

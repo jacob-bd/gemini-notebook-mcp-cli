@@ -244,10 +244,10 @@ def batch_studio(
         all_notebooks: All notebooks
         max_concurrent: Max parallel (lower for heavy ops)
     """
-    if artifact_type == "comic":
+    if artifact_type in ("comic", "site"):
         # Rejected before target resolution so no API call is made.
         raise ValidationError(
-            "comic creation is not supported in batch/pipeline; use studio_create with confirm.",
+            f"{artifact_type} creation is not supported in batch/pipeline; use studio_create with confirm.",
         )
 
     targets = _resolve_targets(client, notebook_names, tags, all_notebooks)

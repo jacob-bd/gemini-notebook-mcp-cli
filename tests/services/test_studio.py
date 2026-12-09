@@ -1103,3 +1103,126 @@ class TestDeleteFalseSuccess:
 
         with pytest.raises(ServiceError):
             delete_artifact(mock_client, "comic-1", "nb-1")
+
+
+class TestCreateSiteService:
+    """Service-layer tests for interactive site creation."""
+
+    def test_create_site_dispatches_to_client(self, mock_client):
+        mock_client.get_notebook_sources_with_types.return_value = [{"id": "src-1"}]
+        mock_client.create_site.return_value = {
+            "artifact_id": "site-1",
+            "status": "queued",
+            "type": "site",
+            "language": "en",
+        }
+
+        result = create_artifact(
+            mock_client,
+            "nb-1",
+            "site",
+            focus_prompt="Build a playful kids science arcade",
+            language="en",
+        )
+
+        mock_client.create_site.assert_called_once_with(
+            "nb-1",
+            source_ids=["src-1"],
+            language="en",
+            focus_prompt="Build a playful kids science arcade",
+        )
+        assert result["artifact_id"] == "site-1"
+        assert result["artifact_type"] == "site"
+        assert result["status"] == "queued"
+
+    def test_create_site_requires_focus_prompt(self, mock_client):
+        with pytest.raises(ValidationError, match="focus_prompt is required for site"):
+            create_artifact(mock_client, "nb-1", "site", focus_prompt="   ")
+
+    def test_create_site_accepts_custom_prompt_fallback(self, mock_client):
+        mock_client.create_site.return_value = {
+            "artifact_id": "site-2",
+            "status": "queued",
+            "type": "site",
+            "language": "fr",
+        }
+
+        result = create_artifact(
+            mock_client,
+            "nb-1",
+            "site",
+            source_ids=["src-1"],
+            custom_prompt="Construire un guide interactif",
+            language="fr",
+        )
+
+        mock_client.create_site.assert_called_once_with(
+            "nb-1",
+            source_ids=["src-1"],
+            language="fr",
+            focus_prompt="Construire un guide interactif",
+        )
+        assert result["artifact_id"] == "site-2"
+
+    def test_create_site_rpc_error_attaches_rollout_hint(self, mock_client):
+        from notebooklm_tools.core.errors import RPCError
+
+        mock_client.create_site.side_effect = RPCError("rejected", error_code=7)
+
+        with pytest.raises(ServiceError) as exc_info:
+            create_artifact(
+                mock_client,
+                "nb-1",
+                "site",
+                source_ids=["src-1"],
+                focus_prompt="Build a dashboard",
+            )
+
+        assert exc_info.value.hint and "18+" in exc_info.value.hint
+
+    def test_create_site_whitespace_focus_falls_back_to_custom_prompt(self, mock_client):
+        mock_client.create_site.return_value = {
+            "artifact_id": "site-3",
+            "status": "queued",
+            "type": "site",
+            "language": "en",
+        }
+
+        result = create_artifact(
+            mock_client,
+            "nb-1",
+            "site",
+            source_ids=["src-1"],
+            focus_prompt="   ",
+            custom_prompt="Interactive study board",
+        )
+
+        assert mock_client.create_site.call_args.kwargs["focus_prompt"] == "Interactive study board"
+        assert result["artifact_id"] == "site-3"
+
+    def test_create_site_missing_artifact_id_attaches_rollout_hint(self, mock_client):
+        mock_client.create_site.return_value = None
+
+        with pytest.raises(ServiceError) as exc_info:
+            create_artifact(
+                mock_client,
+                "nb-1",
+                "site",
+                source_ids=["src-1"],
+                focus_prompt="Interactive guide",
+            )
+
+        assert exc_info.value.hint and "18+" in exc_info.value.hint
+
+    def test_revise_artifact_rejects_site(self, mock_client):
+        mock_client.poll_studio_status.return_value = [
+            {"artifact_id": "site-1", "type": "site", "status": "completed"}
+        ]
+
+        with pytest.raises(ValidationError, match="slide decks and comics"):
+            revise_artifact(
+                mock_client,
+                "site-1",
+                [{"slide": 1, "instruction": "Change theme"}],
+                notebook_id="nb-1",
+            )

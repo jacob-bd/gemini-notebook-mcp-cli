@@ -475,3 +475,62 @@ def test_studio_list_types_describes_comic_options():
     assert comic["options"]["comic_style"] == ["default", "watercolor", "kawaii", "fantasy"]
     assert comic["options"]["comic_length"] == ["one_page", "medium", "long"]
     assert comic["options"]["orientation"] == ["landscape", "portrait"]
+
+
+def test_studio_list_types_describes_site_options():
+    result = studio.studio_status(notebook_id="nb-1", action="list_types")
+
+    site = result["types"]["site"]
+    assert "HTML" in site["description"]
+    assert "focus_prompt" in site["options"]
+    assert "language" in site["options"]
+
+
+def test_studio_create_site_preview_and_confirm():
+    preview = studio.studio_create(
+        notebook_id="nb-1",
+        artifact_type="site",
+        focus_prompt="Build a playful interactive Connections board game",
+        language="en",
+        confirm=False,
+    )
+    assert preview["status"] == "pending_confirmation"
+    assert preview["settings"]["artifact_type"] == "site"
+    assert preview["settings"]["language"] == "en"
+    assert (
+        preview["settings"]["focus_prompt"] == "Build a playful interactive Connections board game"
+    )
+
+    mock_client = MagicMock()
+    with (
+        patch(
+            "notebooklm_tools.mcp.tools.studio._studio_auth_is_valid",
+            return_value=(True, None, None),
+        ),
+        patch("notebooklm_tools.mcp.tools.studio.get_client", return_value=mock_client),
+        patch(
+            "notebooklm_tools.mcp.tools.studio.notebooks_service.notebook_url",
+            return_value="https://notebook.example/nb-1",
+        ),
+        patch(
+            "notebooklm_tools.mcp.tools.studio.studio_service.create_artifact",
+            return_value={
+                "artifact_type": "site",
+                "artifact_id": "site-1",
+                "status": "queued",
+                "message": "Site generation started.",
+            },
+        ) as create_mock,
+    ):
+        res = studio.studio_create(
+            notebook_id="nb-1",
+            artifact_type="site",
+            focus_prompt="Build a playful interactive Connections board game",
+            language="en",
+            confirm=True,
+        )
+
+    assert res["status"] == "success"
+    assert res["artifact_id"] == "site-1"
+    assert res["artifact_status"] == "queued"
+    assert "title" not in create_mock.call_args.kwargs

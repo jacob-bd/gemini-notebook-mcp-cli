@@ -18,7 +18,7 @@
 > 💡 You can also use the 'nlm setup' wizard and select the 'Credentials Protection' option in the wizard
 > 
 > Optional: nothing changes unless you turn it on. Servers, cron, Docker and SSH setups can keep the plain file.
-> 📖 [How it works](docs/AUTHENTICATION.md#protected-storage) · 📺 [Watch this short video](https://www.youtube.com/shorts/7ZmF_lwJh3M)
+> 📖 [How it works](docs/AUTHENTICATION.md#protected-storage-protected-mode) · 📺 [Watch this short video](https://www.youtube.com/shorts/7ZmF_lwJh3M)
 >
 > 🤖 Fun fact: this video was created by an agent using the gemini-notebook-mcp.
 
@@ -137,6 +137,7 @@ Then use natural language: _"Create a notebook about quantum computing and gener
 | Create Studio Content (Audio, Video, etc.)    | `nlm studio create`             | `studio_create`                      |
 | Interactive reports (read + embedded elements)| `nlm report get/elements/element` | `report` (action=get/elements/generate) |
 | Create comics (PDF)                           | `nlm comic create`              | `studio_create` (artifact_type=comic) |
+| Create interactive sites (HTML web apps)      | `nlm site create`               | `studio_create` (artifact_type=site)  |
 | Revise slide decks                            | `nlm slides revise`             | `studio_revise`                      |
 | Revise comic pages                            | `nlm comic revise`              | `studio_revise`                      |
 | Download artifacts                            | `nlm download <type>`           | `download_artifact`                  |
@@ -682,6 +683,7 @@ _(All queries sent from CLI or MCP automatically persist in your Gemini Notebook
 - "Build a mind map from my research sources"
 - "Create a slide deck presentation from this notebook"
 - "Make a comic in watercolor style, portrait, from these sources" (PDF; takes 2-15 minutes; rolled out per Google account)
+- "Build an interactive web app / study game from these sources" (self-contained HTML; takes 2-5 minutes; downloadable via `nlm download site` / `download_artifact`)
 
 ### Smart Management
 

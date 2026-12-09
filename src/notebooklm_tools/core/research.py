@@ -70,8 +70,20 @@ class ResearchMixin(BaseClient):
         result = self._call_rpc(rpc_id, params, path=f"/notebook/{notebook_id}")
 
         if result and isinstance(result, list) and len(result) > 0:
-            task_id = result[0]
-            report_id = result[1] if len(result) > 1 else None
+            # Deep Research (QA9ei) returns [report_token, task_uuid], where
+            # result[1] is the task UUID returned by e3bVqc (poll_research) and
+            # accepted by LBwxtb (import_research_sources). Fast Research
+            # (Ljjv0c) returns [task_uuid, None].
+            if mode_lower == "deep":
+                if len(result) <= 1 or not isinstance(result[1], str) or not result[1].strip():
+                    return None
+                task_id = result[1].strip()
+                report_id = result[0]
+            else:
+                if not isinstance(result[0], str) or not result[0].strip():
+                    return None
+                task_id = result[0].strip()
+                report_id = result[1] if len(result) > 1 else None
 
             return {
                 "task_id": task_id,

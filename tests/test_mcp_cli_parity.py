@@ -49,6 +49,7 @@ MAPPING = {
     "create mindmap": STUDIO,
     "create quiz": STUDIO,
     "create report": STUDIO,
+    "create site": STUDIO,
     "create slides": STUDIO,
     "create video": STUDIO,
     "create notebook": "notebook_create",
@@ -74,6 +75,7 @@ MAPPING = {
             "mind-map",
             "quiz",
             "report",
+            "site",
             "slide-deck",
             "video",
         )
@@ -125,6 +127,7 @@ MAPPING = {
     "rename source": "source_rename",
     "rename studio": "studio_status",
     "report create": STUDIO,
+    "site create": STUDIO,
     "report element create": "report",
     "report element create-batch": "report",
     "report elements": "report",

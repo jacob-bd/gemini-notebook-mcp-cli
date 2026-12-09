@@ -189,3 +189,51 @@ class TestPollResearchMultiTaskFallback:
         assert result is not None
         assert result["task_id"] == "deep-task-id"
         assert result["status"] == "in_progress"
+
+
+class TestStartResearchTaskIds:
+    """Verify start_research extracts the correct task_id for fast vs deep mode."""
+
+    def test_deep_research_uses_slot_1_uuid_as_task_id(self):
+        """QA9ei returns [report_token, task_uuid]; slot 1 is the e3bVqc/LBwxtb task UUID."""
+        mixin = ResearchMixin(cookies={"test": "cookie"}, csrf_token="test")
+        mixin._call_rpc = MagicMock(
+            return_value=[
+                "ChBlOTlkMmY0OTJhYzljYzc2EAgaAjBhKgNjdXM",
+                "1df7728e-0aef-44e8-9352-d2fe932d03bb",
+            ]
+        )
+
+        result = mixin.start_research("nb-1", "WASI 2026", source="web", mode="deep")
+
+        assert result is not None
+        assert result["task_id"] == "1df7728e-0aef-44e8-9352-d2fe932d03bb"
+        assert result["report_id"] == "ChBlOTlkMmY0OTJhYzljYzc2EAgaAjBhKgNjdXM"
+
+    def test_fast_research_uses_slot_0_uuid_as_task_id(self):
+        """Ljjv0c returns [task_uuid, None]; slot 0 is the task UUID."""
+        mixin = ResearchMixin(cookies={"test": "cookie"}, csrf_token="test")
+        mixin._call_rpc = MagicMock(return_value=["08b1d2e1-bb70-4a9b-afd7-7dded926d505", None])
+
+        result = mixin.start_research("nb-1", "MCP 2026", source="web", mode="fast")
+
+        assert result is not None
+        assert result["task_id"] == "08b1d2e1-bb70-4a9b-afd7-7dded926d505"
+        assert result["report_id"] is None
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            ["ChBlReportTokenOnly"],
+            ["ChBlReportTokenOnly", None],
+            ["ChBlReportTokenOnly", "   "],
+            ["ChBlReportTokenOnly", 123],
+        ],
+    )
+    def test_deep_research_fails_closed_when_slot_1_missing_or_invalid(self, payload):
+        mixin = ResearchMixin(cookies={"test": "cookie"}, csrf_token="test")
+        mixin._call_rpc = MagicMock(return_value=payload)
+
+        result = mixin.start_research("nb-1", "WASI 2026", source="web", mode="deep")
+
+        assert result is None

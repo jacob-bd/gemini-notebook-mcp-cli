@@ -66,6 +66,11 @@ comic_app = typer.Typer(
     rich_markup_mode="rich",
     no_args_is_help=True,
 )
+site_app = typer.Typer(
+    help="Create interactive sites (HTML web apps)",
+    rich_markup_mode="rich",
+    no_args_is_help=True,
+)
 video_app = typer.Typer(
     help="Create video overviews",
     rich_markup_mode="rich",
@@ -1060,6 +1065,44 @@ def create_comic(
         comic_style=style,
         comic_length=length,
         orientation=orientation,
+        language=language,
+        focus_prompt=focus,
+    )
+
+
+# ========== Site (Interactive Web App) ==========
+
+
+@site_app.command("create")
+def create_site(
+    notebook_id: str = typer.Argument(..., help="Notebook ID"),
+    focus: str = typer.Option(
+        ...,
+        "--focus",
+        "-f",
+        help="Detailed creative brief describing the interactive site, audience, widgets, and visual direction",
+    ),
+    language: str = typer.Option(
+        "", "--language", help="BCP-47 language code (default: NOTEBOOKLM_HL or en)"
+    ),
+    source_ids: str | None = typer.Option(
+        None, "--source-ids", "-s", help="Comma-separated source IDs"
+    ),
+    confirm: bool = typer.Option(False, "--confirm", "-y", help="Skip confirmation"),
+    json_output: bool = typer.Option(False, "--json", "-j", help="Output as JSON"),
+    profile: str | None = typer.Option(None, "--profile", "-p", help="Profile to use"),
+) -> None:
+    """Create an interactive site / HTML web app from notebook sources (takes 2-5 minutes)."""
+    if not confirm:
+        typer.confirm("Create interactive site?", abort=True)
+
+    _run_create(
+        notebook_id,
+        "site",
+        "site",
+        profile=profile,
+        json_output=json_output,
+        source_ids=parse_source_ids(source_ids),
         language=language,
         focus_prompt=focus,
     )

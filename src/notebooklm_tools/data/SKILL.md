@@ -1,7 +1,7 @@
 ---
 name: nlm-skill
-version: "0.17.0"
-description: 'Expert guide for the Gemini Notebook (formerly Google NotebookLM) CLI (`nlm`) and MCP server - interfaces for Gemini Notebook. Use this skill when users want to interact with Gemini Notebook programmatically, including: creating/managing notebooks, checking plan usage and quota windows, adding sources (URLs, YouTube, text, Google Drive), generating content (podcasts, reports, interactive reports, quizzes, flashcards, mind maps, slides, infographics, comics, videos, data tables), conducting research, chatting with sources, or automating Gemini Notebook workflows. Triggers on mentions of "nlm", "notebooklm", "Gemini Notebook", "plan usage", "quota", "podcast generation", "audio overview", "comic", "interactive report", "lesson report", "refactor document", "critique draft", or any Gemini Notebook-related automation task.'
+version: "0.18.0"
+description: 'Expert guide for the Gemini Notebook (formerly Google NotebookLM) CLI (`nlm`) and MCP server - interfaces for Gemini Notebook. Use this skill when users want to interact with Gemini Notebook programmatically, including: creating/managing notebooks, checking plan usage and quota windows, adding sources (URLs, YouTube, text, Google Drive), generating content (podcasts, reports, interactive reports, interactive sites/web apps, quizzes, flashcards, mind maps, slides, infographics, comics, videos, data tables), conducting research, chatting with sources, or automating Gemini Notebook workflows. Triggers on mentions of "nlm", "notebooklm", "Gemini Notebook", "plan usage", "quota", "podcast generation", "audio overview", "comic", "interactive site", "interactive app", "make me a site", "web app", "interactive report", "lesson report", "refactor document", "critique draft", or any Gemini Notebook-related automation task.'
 ---
 
 # Gemini Notebook CLI & MCP Expert
@@ -65,7 +65,7 @@ nlm usage --json        # Return usage data as machine-readable JSON
 10. **DO NOT launch REPL**: Never use `nlm chat start` - it opens an interactive REPL that AI tools cannot control. Use `nlm notebook query` for one-shot Q&A instead.
 11. **Choose output format wisely**: Default output (no flags) is compact and token-efficient—use it for status checks. Use `--quiet` to capture IDs for piping. Only use `--json` when you need to parse specific fields programmatically.
 12. **Use `--help` when unsure**: Run `nlm <command> --help` to see available options and flags for any command.
-13. **Studio: fast track by default**: Infer format/style/prompt silently—one compact line, then `studio_create(confirm=True)`. No intake questionnaires. Fast track reduces clarifying questions, not the confirm gate. **Cinematic video is always guided** (quota-limited). Full preview only when vague, high-stakes, cinematic, or user asks. See **[references/studio-prompting-guide.md](references/studio-prompting-guide.md)**.
+13. **Studio: fast track by default**: Infer format/style/prompt silently—one compact line, then `studio_create(confirm=True)`. No intake questionnaires. Fast track reduces clarifying questions, not the confirm gate. **Cinematic video and interactive sites (`site`) are always guided** (read **[references/interactive-sites-guide.md](references/interactive-sites-guide.md)** before building a site). Full preview only when vague, high-stakes, cinematic, interactive site, or user asks. See **[references/studio-prompting-guide.md](references/studio-prompting-guide.md)**.
 14. **Check plan usage before quota-limited work**: Run `nlm usage` (MCP: `usage_get`) before expensive chat or Studio work when budget availability matters. It reports measured compute usage, remaining percentage, and UTC reset times for the rolling and weekly windows. If the check returns an authentication error, refresh the session instead of treating the allowance as exhausted.
 
 **Current MCP surface:** 55 tools. Consolidated action tools include `note`,
@@ -99,6 +99,8 @@ User wants to...
 │   ├─► Written summary → nlm report create <nb-id> --confirm
 │   ├─► Study materials → nlm quiz/flashcards create <nb-id> --confirm
 │   ├─► Visual content → nlm mindmap/slides/infographic/comic create <nb-id> --confirm
+│   ├─► Interactive site / HTML app → nlm site create <nb-id> --focus "..." --confirm
+│   │   (ALWAYS guided: read references/interactive-sites-guide.md first!)
 │   ├─► Video → nlm video create <nb-id> --confirm
 │   └─► Extract data → nlm data-table create <nb-id> "description" --confirm
 │
@@ -450,6 +452,7 @@ Use `studio_create` with `artifact_type` and type-specific options. All require 
 | `slide_deck`  | `slide_format`: detailed_deck/presenter_slides, `slide_length`: short/default                                                                                                                                         |
 | `infographic` | `orientation`: landscape/portrait/square, `detail_level`: concise/standard/detailed, `infographic_style`: auto_select/sketch_note/professional/bento_grid/editorial/instructional/bricks/clay/anime/kawaii/scientific |
 | `comic`       | `comic_style`: default/watercolor/kawaii/fantasy, `comic_length`: one_page/medium/long, `orientation`: landscape/portrait (square is rejected). PDF output, 2-15 minutes to generate; rolled out per Google account |
+| `site`        | `focus_prompt` (REQUIRED — detailed creative UX/design brief), `language` (BCP-47). Self-contained HTML web app, 2-5 minutes to generate. **Always guided** — read [references/interactive-sites-guide.md](references/interactive-sites-guide.md) |
 | `data_table`  | `description` (REQUIRED)                                                                                                                                                                                              |
 
 **Common options**: `source_ids`, `language` (BCP-47 code, including regional
@@ -523,11 +526,19 @@ loop. Do not start a second comic just because the first is still generating.
 - Slide numbers are 1-based (slide 1 = first slide)
 - Poll `studio_status` after calling to check when the new deck is ready
 
+**Interactive Sites (`artifact_type="site"`):** Builds a standalone, self-contained HTML web application grounded in notebook sources (~2–5 minutes; 18+ Google accounts). **ALWAYS read [references/interactive-sites-guide.md](references/interactive-sites-guide.md) before creating or revising a site.**
+
+1. **Always guided:** Silently inspect sources first (`notebook_describe` + `notebook_get` / `source_list_drive(skip_freshness=True)` / targeted `notebook_query`), propose 3 creative notebook-specific concepts if open-ended, confirm audience/widgets/visual style/language in one turn, and write a rich, structured brief with bold art direction (avoid sterile flat/minimal prompts unless requested).
+2. **Create directly via Studio:** `studio_create(notebook_id, artifact_type="site", focus_prompt="...", language="en", source_ids=..., confirm=True)` (CLI: `nlm site create <nb-id> --focus "..." --confirm`). Not available through `batch` or `pipeline`.
+3. **Download & QA:** Poll `studio_status` (or use `download_artifact(notebook_id, artifact_type="site", output_path="app.html", artifact_id=..., wait=True, wait_timeout=600)` / `nlm download site <nb-id> --id <id> -o app.html`). Spot-check facts and quiz keys against sources.
+4. **Revisions:** Sites **cannot be edited in place** — every call builds a new site from scratch and cannot see prior sites. Patch tiny fixes locally in the downloaded `.html`; for structural changes, read `custom_instructions` from `studio_status(notebook_id, artifact_id=<site-id>, include_details=True)` and send a **complete cumulative standalone brief**.
+5. **Privacy:** Built-in NotebookLM Share exposes the entire notebook and sources — share/host the downloaded `.html` instead for sensitive data.
+
 #### CLI Commands
 
 All generation commands share `--confirm`, `--source-ids`, and `--profile`.
-`--language` is available for audio, report, slides, infographic, video, and
-data-table:
+`--language` is available for audio, report, slides, infographic, comic, site,
+video, and data-table:
 
 - `--confirm` or `-y`: **REQUIRED** to execute
 - `--source-ids <id1,id2>`: Limit to specific sources
@@ -596,6 +607,11 @@ nlm comic revise <id> <comic-id> --page '2 Make it night time' --confirm   # als
 # Lengths: one_page, medium, long
 # Orientations: landscape, portrait (square is not supported)
 
+# Interactive Site / HTML Web App (2-5 minutes to generate; ALWAYS guided)
+nlm site create <id> --focus "Detailed creative UX brief..." --confirm
+nlm site create <id> --focus "..." --language es --source-ids <id1,id2> --confirm
+nlm create site <id> --focus "..." --confirm   # verb-first
+
 # Video
 nlm video create <id> --confirm
 nlm video create <id> --format brief --style whiteboard --confirm
@@ -616,7 +632,7 @@ nlm data-table create <id> "Extract all dates and events" --confirm
 
 **Fast track (default):** Silently infer (user message → notebook title → `notebook_describe` if needed) → **minimal** 1–3 sentence prompt with grounding anchor → one-line notice → `studio_create(confirm=True)`. Never run multi-question intake.
 
-**Guided preview (exception):** Vague request, **any cinematic video**, high-stakes deliverable, empty notebook, or user asks → show settings + **full** prompt → one optional refine → generate.
+**Guided preview (exception):** Vague request, **any cinematic video**, **any interactive site**, high-stakes deliverable, empty notebook, or user asks → show settings + **full** prompt → one optional refine → generate.
 
 **Grounding anchor (every prompt):** `Use only uploaded sources. Do not invent statistics, quotes, or examples not in the sources.`
 
@@ -626,7 +642,7 @@ nlm data-table create <id> "Extract all dates and events" --confirm
 
 | Artifact                                                | Prompt field    | CLI flag                  |
 | ------------------------------------------------------- | --------------- | ------------------------- |
-| audio, video, infographic, comic, slide_deck, quiz, flashcards | `focus_prompt`  | `--focus`                 |
+| audio, video, infographic, comic, site, slide_deck, quiz, flashcards | `focus_prompt`  | `--focus`                 |
 | report (Create Your Own)                                | `custom_prompt` | `--prompt`                |
 | data_table                                              | `description`   | positional arg (required) |
 
@@ -643,6 +659,7 @@ nlm data-table create <id> "Extract all dates and events" --confirm
 | Live presentation        | slide_deck: `presenter_slides`                      |
 | LinkedIn visual          | infographic: `square`, `concise`, `bento_grid`      |
 | Comic / story page       | comic: `watercolor` or `kawaii`, `medium`, `portrait` |
+| Interactive web app/site | site: **always guided** — read `references/interactive-sites-guide.md` |
 | Custom report            | report: `Create Your Own` + `custom_prompt`         |
 | Structured extraction    | data_table: explicit column schema in `description` |
 
@@ -708,6 +725,7 @@ nlm download file <nb-id> --id <artifact-id> --output export.bin  # Generic type
 nlm download slide-deck <nb-id> --output slides.pdf           # PDF (default)
 nlm download slide-deck <nb-id> --output slides.pptx --format pptx  # PPTX
 nlm download comic <nb-id> --output comic.pdf                    # Comic PDF (wait until generated)
+nlm download site <nb-id> --output app.html                      # Interactive site (HTML)
 nlm download quiz <nb-id> --output quiz.html --format html    # Also: json, markdown
 nlm download all <nb-id> -d ./exports                          # Every completed artifact
 nlm download all --all-notebooks -d ./exports --skip-existing  # Sweep every notebook
@@ -1204,6 +1222,7 @@ Wait between operations to avoid rate limits:
 
 For detailed information, see:
 
+- **[references/interactive-sites-guide.md](references/interactive-sites-guide.md)**: Interactive Sites (`site`) — guided design consultation, detailed spec templates, bold frontend craft rules, 8 archetype blueprints, revision playbook, and QA/privacy checklist
 - **[references/studio-prompting-guide.md](references/studio-prompting-guide.md)**: Studio prompt best practices, fast vs guided modes, per-artifact decision trees
 - **[references/studio-prompt-examples.md](references/studio-prompt-examples.md)**: Copy-paste prompt templates and command examples
 - **[references/command_reference.md](references/command_reference.md)**: Complete command signatures

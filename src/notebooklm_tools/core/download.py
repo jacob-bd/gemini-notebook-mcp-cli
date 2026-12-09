@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from . import constants
 from .base import BaseClient, logger
 from .errors import (
     ArtifactDownloadError,
@@ -157,10 +158,28 @@ class DownloadMixin(BaseClient):
         )
 
     @staticmethod
-    def _is_html_login_redirect(first_chunk: bytes) -> bool:
+    def _is_html_login_redirect(first_chunk: bytes, final_url: str = "") -> bool:
         """Return True when an HTML response chunk looks like a Google login redirect."""
+        if final_url:
+            parsed_host = (urlparse(final_url).hostname or "").lower()
+            if parsed_host == "accounts.google.com" or parsed_host.endswith(".accounts.google.com"):
+                return True
         lower = first_chunk.lower()
-        return b"<!doctype html>" in lower or b"sign in" in lower
+        if (
+            b"accounts.google.com/servicelogin" in lower
+            or b"accounts.google.com/v3/signin" in lower
+            or b"accounts.google.com/signin" in lower
+            or b"signin/identifier" in lower
+            or b"sign in - google accounts" in lower
+            or b"sign in to google" in lower
+        ):
+            return True
+        return bool(
+            re.search(
+                b"<title[^>]*>\\s*sign in(?:\\s*(?:[-|]|\xe2\x80\x93|\xe2\x80\x94).*google.*)?\\s*</title>",
+                lower,
+            )
+        )
 
     async def _download_url(
         self,
@@ -252,7 +271,9 @@ class DownloadMixin(BaseClient):
                         first_chunk = chunk
                         break
 
-                    if self._is_html_login_redirect(first_chunk):
+                    if self._is_html_login_redirect(
+                        first_chunk, str(getattr(response, "url", "") or "")
+                    ):
                         raise AuthenticationError(
                             "Download failed: Redirected to login page. "
                             "Run 'nlm login' to refresh credentials."
@@ -345,7 +366,9 @@ class DownloadMixin(BaseClient):
                 if "text/html" in content_type:
                     chunks = response.iter_bytes(chunk_size=8192)
                     first_chunk = next(chunks, b"")
-                    if self._is_html_login_redirect(first_chunk):
+                    if self._is_html_login_redirect(
+                        first_chunk, str(getattr(response, "url", "") or "")
+                    ):
                         raise AuthenticationError(
                             "Download failed: Redirected to login page. "
                             "Run 'nlm login' to refresh credentials."
@@ -1229,14 +1252,19 @@ class DownloadMixin(BaseClient):
         artifacts = self._list_raw(notebook_id)
 
         # Filter for completed data tables (Type 9) and XLSX exports (Type 10).
+        # Exclude type-10 HTML sites and generic non-XLSX file exports.
         candidates = []
         for a in artifacts:
-            if isinstance(a, list) and len(a) > 4:  # noqa: SIM102
-                if (
-                    a[2] in (self.STUDIO_TYPE_DATA_TABLE, self.STUDIO_TYPE_DATA_TABLE_XLSX)
-                    and a[4] == 3
-                ):
-                    candidates.append(a)
+            if (
+                isinstance(a, list)
+                and len(a) > 4
+                and a[4] == 3
+                and (
+                    a[2] == self.STUDIO_TYPE_DATA_TABLE
+                    or (a[2] == self.STUDIO_TYPE_DATA_TABLE_XLSX and self._is_xlsx_artifact(a))
+                )
+            ):
+                candidates.append(a)
 
         if not candidates:
             raise ArtifactNotReadyError("data_table")
@@ -1263,6 +1291,11 @@ class DownloadMixin(BaseClient):
                     raise ArtifactParseError(
                         "data_table",
                         details="Invalid XLSX download metadata at artifact[24]",
+                    )
+                if not self._is_trusted_file_export_url(file_metadata[3]):
+                    raise ArtifactParseError(
+                        "data_table",
+                        details="Download URL must use HTTPS on a trusted Google host",
                     )
                 return self._download_url_sync(file_metadata[3], output_path)
 
@@ -1376,6 +1409,10 @@ class DownloadMixin(BaseClient):
             and len(artifact) > 24
             and artifact[2] == self.STUDIO_TYPE_DATA_TABLE_XLSX
             and artifact[4] == 3
+            and (
+                artifact_id is not None
+                or (not self._is_site_artifact(artifact) and not self._is_xlsx_artifact(artifact))
+            )
         ]
         if not candidates:
             raise ArtifactNotReadyError("file")
@@ -1413,6 +1450,98 @@ class DownloadMixin(BaseClient):
         ):
             output = output.with_suffix(".pdf")
         return self._download_url_sync(target_url, str(output))
+
+    @staticmethod
+    def _is_xlsx_artifact(artifact: Any) -> bool:
+        """Return True when a raw type-10 Studio artifact is an Excel workbook export."""
+        if not isinstance(artifact, list) or len(artifact) <= 24:
+            return False
+        metadata = artifact[24]
+        if not isinstance(metadata, list):
+            return False
+        filename = metadata[0] if len(metadata) > 0 and isinstance(metadata[0], str) else None
+        mime_type = metadata[1] if len(metadata) > 1 and isinstance(metadata[1], str) else None
+        return mime_type == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" or (
+            isinstance(filename, str) and filename.lower().endswith(".xlsx")
+        )
+
+    @staticmethod
+    def _is_site_artifact(artifact: Any) -> bool:
+        """Return True when a raw type-10 Studio artifact is an HTML interactive site."""
+        if not isinstance(artifact, list) or len(artifact) <= 24:
+            return False
+        metadata = artifact[24]
+        if not isinstance(metadata, list):
+            return False
+        filename = metadata[0] if len(metadata) > 0 and isinstance(metadata[0], str) else None
+        mime_type = metadata[1] if len(metadata) > 1 and isinstance(metadata[1], str) else None
+        if mime_type == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" or (
+            isinstance(filename, str) and filename.lower().endswith(".xlsx")
+        ):
+            return False
+        if mime_type == "text/html" or (
+            isinstance(filename, str) and filename.lower().endswith(".html")
+        ):
+            return True
+        config = metadata[5] if len(metadata) > 5 and isinstance(metadata[5], list) else None
+        return bool(config and config[0] == constants.SITE_PIPELINE_WEB_CRAFT)
+
+    def download_site(
+        self,
+        notebook_id: str,
+        output_path: str,
+        artifact_id: str | None = None,
+    ) -> str:
+        """Download an interactive site (self-contained HTML file).
+
+        Filters type-10 Studio artifacts strictly to HTML interactive sites so
+        Excel data tables (also type 10) are never mistaken for sites when
+        ``artifact_id`` is omitted.
+        """
+        sites = [
+            artifact
+            for artifact in self._list_raw(notebook_id)
+            if isinstance(artifact, list)
+            and len(artifact) > 24
+            and artifact[2] == self.STUDIO_TYPE_DATA_TABLE_XLSX
+            and self._is_site_artifact(artifact)
+        ]
+
+        if artifact_id:
+            target = next((artifact for artifact in sites if artifact[0] == artifact_id), None)
+            if target is None:
+                raise ArtifactNotReadyError("site", artifact_id)
+            if target[4] == 4:
+                raise ArtifactDownloadError("site", details="generation failed")
+            if target[4] != 3:
+                raise ArtifactNotReadyError("site", artifact_id)
+        else:
+            completed = [artifact for artifact in sites if artifact[4] == 3]
+            if completed:
+                target = completed[0]
+            elif any(artifact[4] == 4 for artifact in sites):
+                raise ArtifactDownloadError("site", details="generation failed")
+            else:
+                raise ArtifactNotReadyError("site")
+
+        metadata = target[24]
+        if not isinstance(metadata, list) or len(metadata) < 3:
+            raise ArtifactParseError("site", details="Invalid site metadata at artifact[24]")
+
+        direct_url = metadata[3] if len(metadata) > 3 else None
+        if isinstance(direct_url, str) and direct_url:
+            target_url = direct_url
+            if not self._is_trusted_file_export_url(target_url):
+                raise ArtifactParseError(
+                    "site", details="Download URL must use HTTPS on a trusted Google host"
+                )
+        else:
+            viewer_url = metadata[2]
+            if not isinstance(viewer_url, str) or not viewer_url:
+                raise ArtifactParseError("site", details="Site metadata has no download URL")
+            target_url, _ = self._resolve_file_viewer_url(viewer_url)
+
+        return self._download_url_sync(target_url, str(output_path))
 
     # =========================================================================
     # Interactive Artifact Downloads (Quiz, Flashcards)
@@ -1562,9 +1691,11 @@ class DownloadMixin(BaseClient):
                 except json.JSONDecodeError:
                     continue
 
-        # No patterns matched - provide detailed error
-        html_preview = html_content[:500] if html_content else "Empty"
-        logger.error(f"Failed to extract app data. HTML preview: {html_preview}...")
+        # No patterns matched - avoid logging raw HTML content at ERROR level
+        logger.error(
+            "Failed to extract app data from interactive artifact HTML (%d bytes)",
+            len(html_content) if html_content else 0,
+        )
 
         raise ArtifactParseError(
             "interactive",

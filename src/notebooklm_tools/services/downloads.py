@@ -30,6 +30,7 @@ VALID_ARTIFACT_TYPES = (
     "data_table",
     "data_table_xlsx",
     "file",
+    "site",
     "quiz",
     "flashcards",
     "comic",
@@ -55,6 +56,7 @@ DEFAULT_EXTENSIONS = {
     "data_table": "csv",
     "data_table_xlsx": "xlsx",
     "file": "bin",
+    "site": "html",
     "quiz": "json",  # varies by format
     "flashcards": "json",  # varies by format
     "comic": "pdf",
@@ -340,7 +342,7 @@ def download_sync(
 ) -> DownloadResult:
     """Download a non-streaming artifact synchronously.
 
-    For: report, mind_map, data_table, data_table_xlsx, quiz, flashcards.
+    For: report, interactive_report, mind_map, data_table, data_table_xlsx, file, site, quiz, flashcards.
 
     Args:
         client: Authenticated NotebookLM client
@@ -389,6 +391,27 @@ def download_sync(
             ),
             hint="Run 'nlm login' to refresh credentials.",
             debug_code="auth_required",
+        ) from e
+    except ArtifactNotReadyError as e:
+        raise ServiceError(
+            f"Failed to download {artifact_type}: {e}",
+            user_message=f"{artifact_type.replace('_', ' ').capitalize()} is not ready yet.",
+            hint="Check 'nlm studio status' and retry once generation finishes.",
+            debug_code="artifact_not_ready",
+        ) from e
+    except ArtifactDownloadError as e:
+        if "generation failed" in e.details.lower():
+            raise ServiceError(
+                f"Failed to download {artifact_type}: {e}",
+                user_message=(
+                    f"{artifact_type.replace('_', ' ').capitalize()} generation failed, "
+                    "so there is nothing to download."
+                ),
+                hint="Create it again; check studio status for the failed artifact.",
+            ) from e
+        raise ServiceError(
+            f"Failed to download {artifact_type}: {e}",
+            user_message=f"Download failed for {artifact_type}.",
         ) from e
     except Exception as e:
         raise ServiceError(
@@ -708,10 +731,15 @@ async def download_all(
             continue
 
         download_filename = artifact.get("download_filename")
-        if artifact_type in ("data_table_xlsx", "file") and isinstance(download_filename, str):
-            filename = sanitize_filename(Path(download_filename).name, fallback=artifact_type)
+        if artifact_type in ("data_table_xlsx", "file", "site") and isinstance(
+            download_filename, str
+        ):
+            cleaned_name = re.sub(r"_+amp_+", "_and_", Path(download_filename).name)
+            filename = sanitize_filename(cleaned_name, fallback=artifact_type)
             if artifact_type == "data_table_xlsx" and not filename.lower().endswith(".xlsx"):
                 filename = f"{filename}.xlsx"
+            elif artifact_type == "site" and not filename.lower().endswith(".html"):
+                filename = f"{filename}.html"
             suffix = Path(filename).suffix
             if suffix:
                 stem = filename[: -len(suffix)]
@@ -991,6 +1019,8 @@ def _dispatch_sync(
         return client.download_data_table(notebook_id, output_path, artifact_id)
     elif artifact_type == "file":
         return client.download_file(notebook_id, output_path, artifact_id)
+    elif artifact_type == "site":
+        return client.download_site(notebook_id, output_path, artifact_id)
     else:
         raise ValidationError(
             f"Artifact type '{artifact_type}' requires async download. "
@@ -1043,6 +1073,10 @@ async def _dispatch_async(
     elif artifact_type == "file":
         return await _resolve_download_result(
             client.download_file(notebook_id, output_path, artifact_id)
+        )
+    elif artifact_type == "site":
+        return await _resolve_download_result(
+            client.download_site(notebook_id, output_path, artifact_id)
         )
     # Streaming types (async client methods)
     elif artifact_type == "audio":

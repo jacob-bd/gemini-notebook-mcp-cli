@@ -40,6 +40,7 @@ from notebooklm_tools.cli.commands.studio import (
     mindmap_app,
     quiz_app,
     report_app,
+    site_app,
     slides_app,
     video_app,
 )
@@ -1457,6 +1458,7 @@ app.add_typer(mindmap_app, name="mindmap", help="Create and manage mind maps")
 app.add_typer(slides_app, name="slides", help="Create slide decks")
 app.add_typer(infographic_app, name="infographic", help="Create infographics")
 app.add_typer(comic_app, name="comic", help="Create and revise comics (PDF)")
+app.add_typer(site_app, name="site", help="Create interactive sites (HTML web apps)")
 app.add_typer(video_app, name="video", help="Create video overviews")
 app.add_typer(data_table_app, name="data-table", help="Create data tables")
 

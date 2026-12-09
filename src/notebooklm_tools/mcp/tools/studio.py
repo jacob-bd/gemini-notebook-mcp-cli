@@ -102,7 +102,7 @@ def studio_create(
 ) -> ResultDict:
     """Create any NotebookLM studio artifact. Unified creation tool.
 
-    Supports: audio, video, infographic, slide_deck, report, flashcards, quiz, data_table, mind_map, comic
+    Supports: audio, video, infographic, slide_deck, report, flashcards, quiz, data_table, mind_map, comic, site
 
     Args:
         notebook_id: Notebook UUID
@@ -117,6 +117,7 @@ def studio_create(
             - data_table: Structured data table
             - mind_map: Visual mind map
             - comic: Comic (PDF). Generation takes 2-15 minutes.
+            - site: Interactive site / web app (self-contained HTML). Generation takes 2-5 minutes.
         source_ids: Source IDs to use (default: all sources)
         confirm: Must be True after user approval
 
@@ -134,6 +135,7 @@ def studio_create(
         - data_table: description (required)
         - mind_map: title
         - comic: comic_style (default|watercolor|kawaii|fantasy), comic_length (one_page|medium|long), orientation (landscape|portrait), language, focus_prompt. Comic is rolled out per Google account; generation takes 2-15 minutes.
+        - site: focus_prompt (REQUIRED — standalone creative UX brief: archetype, audience, interactive widgets, bold art direction, grounding; sites cannot be edited in place so revisions must pass a full cumulative brief), language (BCP-47). Generates a downloadable HTML app in 2-5 minutes.
 
         Common options:
         - language: BCP-47 code (en, es, fr, de, ja). Defaults to NOTEBOOKLM_HL env var or 'en'
@@ -202,7 +204,12 @@ def studio_create(
                     "language": language,
                 }
             )
-        if focus_prompt:
+        elif artifact_type == "site":
+            settings.update({"language": language})
+            effective_site_prompt = focus_prompt.strip() or custom_prompt.strip()
+            if effective_site_prompt:
+                settings["focus_prompt"] = effective_site_prompt
+        if focus_prompt and artifact_type != "site":
             settings["focus_prompt"] = focus_prompt
 
         return {
@@ -244,8 +251,10 @@ def studio_create(
 
     try:
         client = get_client()
-        # Comics take no title: the service ignores it, so it is not sent.
-        title_options: dict[str, Any] = {} if artifact_type == "comic" else {"title": title}
+        # Comics and sites take no title: the service ignores it, so it is not sent.
+        title_options: dict[str, Any] = (
+            {} if artifact_type in ("comic", "site") else {"title": title}
+        )
         result = studio_service.create_artifact(
             client,
             notebook_id,

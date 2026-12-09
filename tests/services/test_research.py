@@ -688,7 +688,7 @@ class TestImportResearch:
         call_args = mock_client.import_research_sources.call_args
         assert call_args.kwargs["sources"] == [sources[1]]
 
-    def test_import_cited_only_falls_back_to_all_sources_without_citations(self, mock_client):
+    def test_import_cited_only_fails_closed_without_citations(self, mock_client):
         sources = [
             {"index": 0, "title": "A", "url": "https://example.com/a"},
             {"index": 1, "title": "B", "url": "https://example.com/b"},
@@ -698,12 +698,46 @@ class TestImportResearch:
             "sources": sources,
             "report": "The report has no citation markers or bibliography.",
         }
-        mock_client.import_research_sources.return_value = [{"title": "A"}, {"title": "B"}]
+
+        with pytest.raises(ValidationError, match="No importable cited sources") as exc_info:
+            import_research(mock_client, "nb-1", "task-1", cited_only=True)
+
+        assert exc_info.value.hint and "--cited-only" in exc_info.value.hint
+        mock_client.import_research_sources.assert_not_called()
+
+    def test_import_cited_only_handles_live_deep_report_format(self, mock_client):
+        """Live Gemini Deep Research uses [cite: 1, 2], '---' separator, and [url](url)."""
+        sources = [
+            {"index": 0, "title": "WASI Report", "url": "", "result_type": 5},
+            {"index": 1, "title": "Zylos Research", "url": "https://zylos.ai/research/wasm/"},
+            {"index": 2, "title": "DEV Community", "url": "https://dev.to/wasm-2026"},
+            {"index": 3, "title": "Uncited Source", "url": "https://example.com/uncited"},
+        ]
+        report = (
+            "# WASI Adoption\n\n"
+            "WASI 0.3 adds async support [cite: 1, 2].\n\n"
+            "---\n\n"
+            "1. Zylos Research, [https://zylos.ai/research/wasm/](https://zylos.ai/research/wasm/)\n"
+            "2. DEV Community, [https://dev.to/wasm-2026](https://dev.to/wasm-2026)\n"
+        )
+        mock_client.poll_research.return_value = {
+            "status": "completed",
+            "task_id": "task-1",
+            "sources": sources,
+            "report": report,
+        }
+        mock_client.import_research_sources.return_value = [
+            {"title": "Zylos Research"},
+            {"title": "DEV Community"},
+        ]
 
         import_research(mock_client, "nb-1", "task-1", cited_only=True)
 
-        call_args = mock_client.import_research_sources.call_args
-        assert call_args.kwargs["sources"] == sources
+        imported = mock_client.import_research_sources.call_args.kwargs["sources"]
+        assert [s["url"] for s in imported] == [
+            "https://zylos.ai/research/wasm/",
+            "https://dev.to/wasm-2026",
+        ]
 
     def test_annotate_cited_sources_skips_duplicate_title_false_positive(self):
         sources = [
@@ -790,3 +824,55 @@ class TestImportResearch:
 
         call_kwargs = mock_client.import_research_sources.call_args.kwargs
         assert call_kwargs["timeout"] == 300.0
+
+    @pytest.mark.parametrize(
+        ("kwargs", "match"),
+        [
+            ({"poll_interval": 0}, "poll_interval"),
+            ({"poll_interval": -5}, "poll_interval"),
+            ({"max_wait": -1}, "max_wait"),
+            ({"task_id": "   "}, "task_id"),
+        ],
+    )
+    def test_poll_research_validates_bounds_and_task_id(self, mock_client, kwargs, match):
+        with pytest.raises(ValidationError, match=match):
+            poll_research(mock_client, "nb-1", **kwargs)
+        mock_client.poll_research.assert_not_called()
+
+    def test_poll_research_auto_import_skips_claim_when_sources_empty(self, mock_client):
+        mock_client.poll_research.return_value = {
+            "status": "completed",
+            "task_id": "task-empty",
+            "sources": [],
+            "report": "Done",
+        }
+
+        result = poll_research(mock_client, "nb-1", task_id="task-empty", auto_import=True)
+
+        assert result["imported"] is False
+        assert result["import_state"] == "not_attempted"
+        assert "import_error" not in result
+        mock_client.import_research_sources.assert_not_called()
+
+    def test_import_cited_only_excludes_uncited_bibliography_urls(self, mock_client):
+        sources = [
+            {"index": 0, "title": "Cited Source", "url": "https://example.com/cited"},
+            {"index": 1, "title": "Uncited Bib Entry", "url": "https://example.com/uncited-bib"},
+        ]
+        mock_client.poll_research.return_value = {
+            "status": "completed",
+            "task_id": "task-1",
+            "sources": sources,
+            "report": (
+                "Only the first source is cited [cite: 1].\n\n"
+                "---\n\n"
+                "1. Cited Source, [https://example.com/cited](https://example.com/cited)\n"
+                "2. Uncited Bib Entry, [https://example.com/uncited-bib](https://example.com/uncited-bib)\n"
+            ),
+        }
+        mock_client.import_research_sources.return_value = [{"title": "Cited Source"}]
+
+        import_research(mock_client, "nb-1", "task-1", cited_only=True)
+
+        imported = mock_client.import_research_sources.call_args.kwargs["sources"]
+        assert imported == [sources[0]]

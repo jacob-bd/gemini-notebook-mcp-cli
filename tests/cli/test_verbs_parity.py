@@ -38,6 +38,7 @@ def _collect_pairs():
         ),
         ("create_slides_verb", verbs.create_slides_verb, studio.create_slides, set()),
         ("create_comic_verb", verbs.create_comic_verb, studio.create_comic, set()),
+        ("create_site_verb", verbs.create_site_verb, studio.create_site, set()),
         ("create_quiz_verb", verbs.create_quiz_verb, studio.create_quiz, set()),
         ("create_flashcards_verb", verbs.create_flashcards_verb, studio.create_flashcards, set()),
         ("create_data_table_verb", verbs.create_data_table_verb, studio.create_data_table, set()),
@@ -70,6 +71,7 @@ def _collect_pairs():
         ("download_slides_verb", verbs.download_slides_verb, download.download_slide_deck, set()),
         ("download_all_verb", verbs.download_all_verb, download.download_all_cmd, set()),
         ("download_comic_verb", verbs.download_comic_verb, download.download_comic, set()),
+        ("download_site_verb", verbs.download_site_verb, download.download_site, set()),
         ("delete_alias_verb", verbs.delete_alias_verb, alias.delete_alias, set()),
         ("research_start_verb", verbs.research_start_verb, research.start_research, set()),
     ]

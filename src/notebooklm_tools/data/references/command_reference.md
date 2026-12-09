@@ -555,7 +555,7 @@ nlm research import <notebook-id> <task-id> [OPTIONS]
 
 All generation commands share `--confirm`, `--source-ids`, and `--profile`.
 The `--language` option is available for audio, report, slides, infographic,
-comic, video, and data-table.
+comic, site, video, and data-table.
 
 | Option | Short | Description |
 |--------|-------|-------------|
@@ -592,7 +592,7 @@ nlm report create <notebook-id> [OPTIONS]
 
 | Option | Values | Default |
 |--------|--------|---------|
-| `--format` | `"Briefing Doc"`, `"Study Guide"`, `"Blog Post"`, `"Create Your Own"` | `"Briefing Doc"` |
+| `--format` | `"Briefing Doc"`, `"Study Guide"`, `"Blog Post"`, `"Create Your Own"`, `"Interactive"` | `"Briefing Doc"` |
 | `--prompt` | Custom prompt (required for "Create Your Own") | |
 
 ### nlm quiz create
@@ -714,6 +714,27 @@ nlm comic create <notebook-id> [OPTIONS]
 Download the PDF with `nlm download comic <notebook-id> --id <comic-id>` after
 `nlm studio status` shows it completed.
 
+### nlm site create
+
+Generate an interactive site / self-contained HTML web application. Generation
+takes about 2–5 minutes and requires an adult (18+) Google account. Sites
+cannot be edited in place — revisions create a new site from scratch and should
+pass a full cumulative brief in `--focus`.
+
+```bash
+nlm site create <notebook-id> --focus "Detailed creative UX brief..." [OPTIONS]
+```
+
+| Option | Values | Default |
+|--------|--------|---------|
+| `--focus`, `-f` | Detailed creative UX/design brief (**REQUIRED**) | |
+| `--language` | BCP-47 code | `NOTEBOOKLM_HL` or `en` |
+| `--source-ids`, `-s` | Comma-separated source IDs | all sources |
+| `--confirm`, `-y` | Skip confirmation prompt | `false` |
+
+Download the standalone HTML with `nlm download site <notebook-id> --id <site-id> -o app.html`
+after `nlm studio status` shows it completed.
+
 ### nlm video create
 
 Generate video overview.
@@ -799,7 +820,7 @@ nlm download <type> <notebook-id> [OPTIONS]
 ```
 
 **Available types:** `audio`, `video`, `report`, `mind-map`, `slide-deck`,
-`infographic`, `comic` (PDF; wait 2-15 minutes after creation), `quiz`, `flashcards`, `data-table`, `file`
+`infographic`, `comic` (PDF; wait 2-15 minutes after creation), `site` (HTML; wait 2-5 minutes after creation), `quiz`, `flashcards`, `data-table`, `file`
 
 | Option | Description |
 |--------|-------------|
@@ -813,6 +834,7 @@ nlm download audio <nb-id> --output podcast.m4a
 nlm download video <nb-id> --output video.mp4
 nlm download report <nb-id> --output report.md
 nlm download file <nb-id> --id <artifact-id> --output export.bin
+nlm download site <nb-id> --id <artifact-id> --output app.html
 nlm download quiz <nb-id> --output quiz.html --format html
 nlm download flashcards <nb-id> --output cards.json --format json
 ```

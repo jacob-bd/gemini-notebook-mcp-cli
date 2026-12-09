@@ -103,6 +103,13 @@ def _get_studio_types() -> dict[str, Any]:
                 "focus_prompt": "Optional focus topic",
             },
         },
+        "site": {
+            "description": "Interactive site / web app (self-contained HTML). Generation takes 2-5 minutes; cannot be edited in place (revisions rebuild from scratch with a full cumulative brief).",
+            "options": {
+                "focus_prompt": "REQUIRED - standalone creative UX brief (archetype, audience, interactive widgets, visual direction, grounding)",
+                "language": "BCP-47 code",
+            },
+        },
     }
 
     return {

@@ -139,6 +139,38 @@ def test_unidentified_environment_auth_cannot_auto_import():
     assert not calls
 
 
+def test_env_auth_with_cookies_partitions_and_deduplicates_auto_import():
+    acct_a = _Client()
+    acct_a._profile_name = None
+    acct_a._is_env_auth = True
+    acct_a.cookies = {"__Secure-1PSID": "account-a-token", "SID": "sid-a"}
+
+    acct_b = _Client()
+    acct_b._profile_name = None
+    acct_b._is_env_auth = True
+    acct_b.cookies = {"__Secure-1PSID": "account-b-token", "SID": "sid-b"}
+
+    sends = []
+    assert guard.import_once(acct_a, "nb", "task", lambda: sends.append("a")) == (
+        True,
+        "confirmed",
+        None,
+    )
+    # Second call for same env account is confirmed without replaying
+    assert guard.import_once(acct_a, "nb", "task", lambda: sends.append("a-dup")) == (
+        True,
+        "confirmed",
+        None,
+    )
+    # Different env account gets an independent partition
+    assert guard.import_once(acct_b, "nb", "task", lambda: sends.append("b")) == (
+        True,
+        "confirmed",
+        None,
+    )
+    assert sends == ["a", "b"]
+
+
 def test_unbound_non_environment_profile_fails_closed():
     client = _Client()
     client._profile_name = None

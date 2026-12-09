@@ -32,6 +32,7 @@ from notebooklm_tools.cli.commands.download import (
     download_infographic,
     download_mind_map,
     download_report,
+    download_site,
     download_slide_deck,
     download_video,
 )
@@ -88,6 +89,7 @@ from notebooklm_tools.cli.commands.studio import (
     create_mindmap,
     create_quiz,
     create_report,
+    create_site,
     create_slides,
     create_video,
     studio_delete,
@@ -289,6 +291,35 @@ def create_comic_verb(
         orientation=orientation or "landscape",
         language=language or "",
         focus=focus or "",
+        source_ids=source_ids,
+        confirm=confirm,
+        json_output=json_output,
+        profile=profile,
+    )
+
+
+@create_app.command("site")
+def create_site_verb(
+    notebook: str = typer.Argument(..., help="Notebook ID or alias"),
+    focus: str = typer.Option(
+        ...,
+        "--focus",
+        "-f",
+        help="Detailed creative brief describing the interactive site, audience, widgets, and visual direction",
+    ),
+    language: str | None = typer.Option(None, "--language", help="BCP-47 language code"),
+    source_ids: str | None = typer.Option(
+        None, "--source-ids", "-s", help="Comma-separated source IDs"
+    ),
+    confirm: bool = typer.Option(False, "--confirm", "-y", help="Skip confirmation prompt"),
+    json_output: bool = typer.Option(False, "--json", "-j", help="Output as JSON"),
+    profile: str | None = typer.Option(None, "--profile", "-p", help="Profile to use"),
+) -> None:
+    """Create an interactive site / HTML web app (takes 2-5 minutes)."""
+    create_site(
+        notebook_id=notebook,
+        focus=focus,
+        language=language or "",
         source_ids=source_ids,
         confirm=confirm,
         json_output=json_output,
@@ -780,9 +811,11 @@ def status_research_verb(
     notebook: str = typer.Argument(..., help="Notebook ID or alias"),
     task_id: str | None = typer.Option(None, "--task-id", "-t", help="Specific task ID to check"),
     compact: bool = typer.Option(True, "--compact/--full", help="Show compact or full details"),
-    poll_interval: int = typer.Option(30, "--poll-interval", help="Seconds between status checks"),
+    poll_interval: int = typer.Option(
+        30, "--poll-interval", min=1, help="Seconds between status checks"
+    ),
     max_wait: int = typer.Option(
-        300, "--max-wait", help="Maximum seconds to wait (0 for single check)"
+        300, "--max-wait", min=0, help="Maximum seconds to wait (0 for single check)"
     ),
     profile: str | None = typer.Option(None, "--profile", "-p", help="Profile to use"),
 ) -> None:
@@ -1166,6 +1199,16 @@ def download_comic_verb(
     download_comic(
         notebook_id=notebook, output=output, artifact_id=artifact_id, no_progress=no_progress
     )
+
+
+@download_app.command("site")
+def download_site_verb(
+    notebook: str = typer.Argument(..., help="Notebook ID or alias"),
+    output: str | None = typer.Option(None, "--output", "-o", help="Output filename"),
+    artifact_id: str | None = typer.Option(None, "--id", help="Specific artifact ID"),
+) -> None:
+    """Download interactive site (HTML)."""
+    download_site(notebook_id=notebook, output=output, artifact_id=artifact_id)
 
 
 @download_app.command("data-table")

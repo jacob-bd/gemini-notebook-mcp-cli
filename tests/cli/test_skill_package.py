@@ -26,6 +26,7 @@ def test_zip_layout_and_contents(tmp_path):
             f"nlm-skill/references/{f}"
             for f in (
                 "command_reference.md",
+                "interactive-sites-guide.md",
                 "remote-mcp.md",
                 "studio-prompt-examples.md",
                 "studio-prompting-guide.md",

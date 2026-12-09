@@ -170,7 +170,11 @@ nlm infographic create <notebook> --orientation landscape --style professional -
 # Comics (PDF; takes 2-15 minutes to generate)
 nlm comic create <notebook> --style watercolor --length medium --orientation portrait --confirm
 nlm comic create <notebook> --style fantasy --length one_page --focus "Time travel heist" --confirm
-nlm data-table create <notebook> --description "Sales by region" --confirm
+
+# Interactive site / HTML web app (takes 2-5 minutes; cannot be edited in place)
+nlm site create <notebook> --focus "Detailed creative UX brief..." --confirm
+nlm create site <notebook> --focus "Detailed creative UX brief..." --language es --confirm
+nlm data-table create <notebook> "Sales by region" --confirm
 ```
 
 For Audio Overviews, Gemini Notebook (formerly Google NotebookLM) has been observed using the BCP-47 region
@@ -192,6 +196,7 @@ nlm download mind-map <notebook> --id <artifact-id> --output mindmap.json
 nlm download slide-deck <notebook> --id <artifact-id> --output slides.pdf
 nlm download infographic <notebook> --id <artifact-id> --output infographic.png
 nlm download comic <notebook> --id <artifact-id> --output comic.pdf
+nlm download site <notebook> --id <artifact-id> --output app.html
 nlm download data-table <notebook> --id <artifact-id> --output data.csv
 
 # Interactive formats (quiz/flashcards)

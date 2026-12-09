@@ -1085,6 +1085,7 @@ class TestComicDownloadService:
             ("infographic", "download_infographic"),
             ("video", "download_video"),
             ("comic", "download_comic"),
+            ("site", "download_site"),
         ],
     )
     async def test_core_not_ready_maps_to_artifact_not_ready(
@@ -1096,3 +1097,52 @@ class TestComicDownloadService:
             await download_async(mock_client, "nb-1", artifact_type, "/tmp/out.bin")
 
         assert exc_info.value.debug_code == "artifact_not_ready"
+
+    async def test_download_site_routes_to_download_site_method(self, mock_client, tmp_path):
+        dest = str(tmp_path / "app.html")
+        mock_client.download_site = MagicMock(return_value=dest)
+
+        result = await download_async(mock_client, "nb-1", "site", dest, artifact_id="site-1")
+
+        mock_client.download_site.assert_called_once_with("nb-1", dest, "site-1")
+        assert result["artifact_type"] == "site"
+        assert result["path"] == dest
+
+    def test_download_sync_maps_not_ready_and_generation_failed(self, mock_client, tmp_path):
+        dest = str(tmp_path / "app.html")
+        mock_client.download_site = MagicMock(side_effect=ArtifactNotReadyError("site"))
+
+        with pytest.raises(ServiceError) as exc_not_ready:
+            download_sync(mock_client, "nb-1", "site", dest)
+        assert exc_not_ready.value.debug_code == "artifact_not_ready"
+        assert "not ready yet" in exc_not_ready.value.user_message
+
+        mock_client.download_site = MagicMock(
+            side_effect=ArtifactDownloadError("site", details="generation failed")
+        )
+        with pytest.raises(ServiceError) as exc_failed:
+            download_sync(mock_client, "nb-1", "site", dest)
+        assert exc_failed.value.debug_code is None
+        assert "generation failed" in exc_failed.value.user_message
+        assert exc_failed.value.hint
+
+    async def test_download_all_sanitizes_site_double_amp_and_html_extension(
+        self, mock_client, tmp_path
+    ):
+        mock_client.get_notebook.return_value = ["Demo Notebook"]
+        mock_client.poll_studio_status.return_value = [
+            {
+                "artifact_id": "site-1",
+                "type": "site",
+                "title": "Math & Brain Arcade",
+                "status": "completed",
+                "download_filename": "Math__amp__Brain_Arcade",
+            }
+        ]
+        mock_client.download_site = MagicMock(side_effect=lambda nb, out, aid: out)
+
+        result = await download_all(mock_client, "nb-1", output_dir=str(tmp_path))
+
+        assert result["downloaded"] == 1
+        saved = Path(result["items"][0]["path"])
+        assert saved.name == "Math_and_Brain_Arcade.html"

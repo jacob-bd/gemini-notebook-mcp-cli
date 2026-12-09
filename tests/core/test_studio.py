@@ -937,3 +937,129 @@ def test_revise_comic_matches_captured_wire_format(args, changes):
         changes,
     ]
     assert result["artifact_id"] == "c-2"
+
+
+class TestInteractiveSiteCore:
+    """Tests for interactive site (type 10, text/html) creation and status parsing."""
+
+    def test_create_site_wire_payload(self):
+        client = StudioMixin.__new__(StudioMixin)
+        client._call_rpc = MagicMock(return_value=[["site-1", "My App", 10, None, 2]])
+
+        result = client.create_site(
+            "nb-1",
+            source_ids=["src-1", "src-2"],
+            language="es",
+            focus_prompt="Build a playful interactive science lab",
+        )
+
+        rpc_id, params, path = client._call_rpc.call_args.args
+        assert rpc_id == client.RPC_CREATE_STUDIO
+        assert path == "/notebook/nb-1"
+        assert params[0] == [2]
+        assert params[1] == "nb-1"
+        content = params[2]
+        assert len(content) == 25
+        assert content[2] == 10
+        assert content[3] == [[["src-1"]], [["src-2"]]]
+        assert content[24] == [
+            None,
+            None,
+            None,
+            None,
+            None,
+            [1, "Build a playful interactive science lab", "es", True],
+        ]
+        assert result == {
+            "artifact_id": "site-1",
+            "notebook_id": "nb-1",
+            "type": "site",
+            "status": "queued",
+            "language": "es",
+        }
+
+    def test_create_site_requires_sources(self):
+        client = StudioMixin.__new__(StudioMixin)
+        client._get_all_source_ids = MagicMock(return_value=[])
+
+        with pytest.raises(ValueError, match="No sources found"):
+            client.create_site("nb-1", focus_prompt="Build an app")
+
+    def test_poll_studio_status_parses_site_prompt_status_and_unescapes_title(self):
+        client = StudioMixin.__new__(StudioMixin)
+        raw_site = [None] * 38
+        raw_site[0] = "site-1"
+        raw_site[1] = "Math &amp; Brain Arcade"
+        raw_site[2] = 10
+        raw_site[3] = [[["src-1"], None, 5]]
+        raw_site[4] = 3
+        raw_site[10] = [1796784557, 0]
+        raw_site[24] = [
+            "Math__amp__Brain_Arcade.html",
+            "text/html",
+            "https://drive.google.com/viewer/upload?ds=abc",
+            "https://contribution.usercontent.google.com/download?c=xyz",
+            None,
+            [1, "Build a vibrant kids arcade web app", "en", True],
+        ]
+
+        raw_queued = [None] * 25
+        raw_queued[0] = "site-2"
+        raw_queued[1] = "Pending Site"
+        raw_queued[2] = 10
+        raw_queued[4] = 2
+        raw_queued[24] = [
+            "Pending_Site.html",
+            "text/html",
+            None,
+            None,
+            None,
+            [1, "Build another app", "en", True],
+        ]
+
+        raw_xlsx = [None] * 25
+        raw_xlsx[0] = "xlsx-1"
+        raw_xlsx[1] = "Table"
+        raw_xlsx[2] = 10
+        raw_xlsx[4] = 3
+        raw_xlsx[24] = [
+            "table.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "https://drive.google.com/viewer/upload?ds=tbl",
+        ]
+
+        client._call_rpc = MagicMock(return_value=[[raw_site, raw_queued, raw_xlsx]])
+
+        artifacts = client.poll_studio_status("nb-1")
+        by_id = {a["artifact_id"]: a for a in artifacts}
+
+        assert by_id["site-1"]["type"] == "site"
+        assert by_id["site-1"]["title"] == "Math & Brain Arcade"
+        assert by_id["site-1"]["status"] == "completed"
+        assert by_id["site-1"]["custom_instructions"] == "Build a vibrant kids arcade web app"
+        assert by_id["site-1"]["download_filename"] == "Math__amp__Brain_Arcade.html"
+        assert by_id["site-1"]["mime_type"] == "text/html"
+
+        assert by_id["site-2"]["type"] == "site"
+        assert by_id["site-2"]["status"] == "queued"
+        assert by_id["site-2"]["custom_instructions"] == "Build another app"
+
+        assert by_id["xlsx-1"]["type"] == "data_table_xlsx"
+
+    def test_poll_studio_status_classifies_web_craft_site_before_filename_populated(self):
+        client = StudioMixin(cookies={"test": "cookie"}, csrf_token="test")
+        raw_pending = [None] * 25
+        raw_pending[0] = "site-pending"
+        raw_pending[1] = "Kids &amp; Science Lab"
+        raw_pending[2] = 10
+        raw_pending[4] = 2
+        raw_pending[24] = [None, None, None, None, None, [1, "Build kids lab", "en", True]]
+
+        client._call_rpc = MagicMock(return_value=[[raw_pending]])
+
+        artifacts = client.poll_studio_status("nb-1")
+        assert len(artifacts) == 1
+        assert artifacts[0]["type"] == "site"
+        assert artifacts[0]["title"] == "Kids & Science Lab"
+        assert artifacts[0]["status"] == "queued"
+        assert artifacts[0]["custom_instructions"] == "Build kids lab"

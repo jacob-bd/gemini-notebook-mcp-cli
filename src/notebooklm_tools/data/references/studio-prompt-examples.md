@@ -151,6 +151,76 @@ build through [turning points], end on [payoff]. Mostly visual, little text.
 
 ---
 
+## Interactive Site Prompts (`artifact_type="site"`)
+
+**Always guided** — see **[interactive-sites-guide.md](interactive-sites-guide.md)** for the full consultation workflow, bold frontend craft rules, 8 archetype blueprints, and revision playbook. Sites reward **detailed, structured Markdown specs** (never lazy 1-liners).
+
+### Gamified "Connections" Study Board (with Web Audio SFX, Confetti & Distractor Engineering)
+```markdown
+Create a modern, responsive, standalone interactive study web app titled "[Topic] Connections".
+Feature a sleek dark-mode aesthetic, tactile touch/click-friendly cards, dynamic synthesized Web Audio API sound effects (with a Mute/Unmute toggle), celebratory confetti animations on victory, and source-grounded explanations for every group.
+
+### 1. Core Concept & 4 Pillars
+Focus on these 4 core categories from the sources:
+1. **[Category 1]**  2. **[Category 2]**  3. **[Category 3]**  4. **[Category 4]**
+Across each category, include cards representing the 4 fundamental pillars:
+- 🟡 **[Pillar A]**  🟢 **[Pillar B]**  🔵 **[Pillar C]**  🟣 **[Pillar D]**
+
+### 2. Gameplay Mechanics & State Management
+- Shuffled 4x4 grid of 16 interactive cards; allow selecting up to 4 with border glow and elevation.
+- When 4 matching cards are submitted, animate and merge them into a full-width Solved Category Banner with a clear category title badge and immediate source-grounded rationale explaining why those 4 belong together.
+- "One away..." detection: if 3 of 4 match a category, trigger a subtle shake animation and prompt.
+- Max 4 mistakes tracker before revealing remaining groups; floating controls for Deselect All, Shuffle, and Mute / Unmute Audio.
+
+### 3. Distractor Engineering & Traps
+- Deliberately highlight look-alike concepts and common confusions from the sources: [list 2-3 specific traps].
+
+### 4. Post-Game Synthesis Matrix
+- On completion, unlock a full Comparative Summary Table across all 4 categories plus a High-Yield Takeaways callout.
+
+Use ONLY facts and relationships from the uploaded sources. Do not invent data.
+```
+
+### Kids Interactive Learning Adventure (Ages 8–14)
+```markdown
+Create an ultra-creative, vibrant, playful interactive learning adventure web app for curious [age range] year olds exploring [topic] from the uploaded sources.
+
+### Visual & Creative Art Direction
+- Joyful kids science-museum / arcade exhibit energy: bold chromatic color-blocking (bright sunlit canvas with cobalt, sunny yellow, coral, mint, and violet accents), chunky oversized geometric display typography, custom animated inline SVG illustrations, tactile hover/click animations, and zero boring walls of text.
+- Open with a joyful hero stage featuring an animated inline SVG showcase and a sticky Adventure Progress Bar that fills with stars as sections are explored.
+
+### Interactive Playgrounds
+1. **Hands-On Interactive Lab (HTML5 Canvas or SVG):** Let kids manipulate [core mechanism/experiment] directly with playful buttons and visual feedback.
+2. **3D Flip-Card Arcade:** Colorful animated flip cards explaining key concepts and vocabulary in kid-friendly language.
+3. **Visual Showdown & Timeline:** Interactive comparison chart/toggle plus a clickable adventure timeline with pop-up fact drawers.
+4. **5-Question Boss Quiz:** Gamified multiple-choice challenge with Web Audio chimes (muteable), instant source-backed explanations, star score counter, and a celebratory completion badge.
+
+Use ONLY facts and concepts from the uploaded sources, explained clearly and enthusiastically for ages [age range].
+```
+
+### Dramatic Dark Tech / Executive Decision Showcase
+```markdown
+Design a bold, magazine-grade interactive web app comparing [options/entities] for [audience & goal].
+
+### Visual & Art Direction
+- High-contrast dark studio aesthetic: deep midnight obsidian surfaces, luminous cyan/emerald/amber accents, glowing active states, expressive full-width editorial hero, bespoke animated inline SVG architecture diagram, Chart.js scaling visuals, and varied section pacing (no boring flat gray form boxes; no quiz).
+
+### Interactive Experiences
+1. **Interactive Architecture Visualizer:** Clickable bespoke inline SVG comparing how each option works.
+2. **Live Budget / Stack Simulator:** Interactive squad/category selectors with instant presets and a live animated ceiling meter against [budget/constraint].
+3. **Weighted Priority Sliders:** Drag the [N] rubric sliders to re-rank options live with visual score bars.
+4. **Risks & Source Contradictions Spotlight:** Interactive comparison cards explicitly highlighting tradeoffs and where sources disagree.
+5. **Interactive Rollout Timeline:** Week-by-week clickable milestones with checkable progress gates.
+
+Use ONLY facts, pricing, metrics, and constraints from the uploaded sources. Mark unavailable figures as "Not in sources".
+```
+```python
+studio_create(notebook_id="<id>", artifact_type="site", focus_prompt="...", language="en", confirm=True)
+download_artifact(notebook_id="<id>", artifact_type="site", output_path="app.html", artifact_id="<site-id>", wait=True, wait_timeout=600)
+```
+
+---
+
 ## Guided Templates (Full Prompts)
 
 Use for high-stakes deliverables, vague requests, or when user asks to see the prompt. **Cinematic is always guided.**

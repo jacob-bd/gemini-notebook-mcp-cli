@@ -274,8 +274,11 @@ STUDIO_TYPE_INFOGRAPHIC = 7
 STUDIO_TYPE_SLIDE_DECK = 8
 STUDIO_TYPE_DATA_TABLE = 9
 STUDIO_TYPE_DATA_TABLE_XLSX = 10
+STUDIO_TYPE_SITE = STUDIO_TYPE_DATA_TABLE_XLSX  # Interactive site (HTML export via web craft)
 STUDIO_TYPE_INTERACTIVE_REPORT = 11  # Interactive report (embeds studio elements)
 STUDIO_TYPE_COMIC = 12  # Comic (PDF output; UI icon auto_stories)
+# Web Craft generation pipeline code in type-10 slot [24][5][0] for interactive sites.
+SITE_PIPELINE_WEB_CRAFT = 1
 # Type allowlist the web app sends in the comic revise config block.
 COMIC_REVISE_TYPES = [1, 25, 4, 8, 10, 14, 2, 3, 6]
 

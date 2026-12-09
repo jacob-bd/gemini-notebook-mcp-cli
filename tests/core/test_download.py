@@ -3,7 +3,7 @@
 
 import os
 from pathlib import Path
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import httpx
 import pytest
@@ -1323,3 +1323,208 @@ async def _write_pdf(url, path, progress_callback=None):
 )
 def test_flashcard_text_handles_old_and_block_formats(side, expected):
     assert flashcard_text(side) == expected
+
+
+class TestInteractiveSiteDownloads:
+    """Tests for HTML login-redirect detection and type-10 site downloads."""
+
+    def test_html_login_redirect_allows_real_generated_site_html(self):
+        real_site = (
+            b'<!DOCTYPE html><html lang="en"><head>'
+            b'<meta name="artifact-type" content="narrative">'
+            b"<title>CLI &amp; Auth Guide</title></head>"
+            b"<body><p>Run nlm login to sign in with Google.</p></body></html>"
+        )
+        assert DownloadMixin._is_html_login_redirect(real_site) is False
+
+    @pytest.mark.parametrize(
+        ("chunk", "final_url"),
+        [
+            (b"<!doctype html><html><title>Sign in - Google Accounts</title></html>", ""),
+            (b"<!doctype html><html><title>Sign in to Google</title></html>", ""),
+            (b"<html><body>redirecting</body></html>", "https://accounts.google.com/v3/signin"),
+            (b"<html><a href='https://accounts.google.com/ServiceLogin'>go</a></html>", ""),
+        ],
+    )
+    def test_html_login_redirect_detects_google_login_pages(self, chunk, final_url):
+        assert DownloadMixin._is_html_login_redirect(chunk, final_url=final_url) is True
+
+    def test_download_site_ignores_xlsx_and_downloads_html_site(self, tmp_path):
+        xlsx_raw = [None] * 25
+        xlsx_raw[0] = "xlsx-1"
+        xlsx_raw[2] = 10
+        xlsx_raw[4] = 3
+        xlsx_raw[24] = [
+            "table.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "https://drive.google.com/viewer/upload?ds=tbl",
+            "https://contribution.usercontent.google.com/download?c=tbl",
+        ]
+
+        site_raw = [None] * 25
+        site_raw[0] = "site-1"
+        site_raw[2] = 10
+        site_raw[4] = 3
+        site_raw[24] = [
+            "My_App.html",
+            "text/html",
+            "https://drive.google.com/viewer/upload?ds=site",
+            "https://contribution.usercontent.google.com/download?c=site",
+        ]
+
+        mixin = DownloadMixin.__new__(DownloadMixin)
+        mixin._list_raw = MagicMock(return_value=[xlsx_raw, site_raw])
+        mixin._download_url_sync = MagicMock(return_value=str(tmp_path / "app.html"))
+
+        out = mixin.download_site("nb-1", str(tmp_path / "app.html"))
+
+        assert out == str(tmp_path / "app.html")
+        mixin._download_url_sync.assert_called_once_with(
+            "https://contribution.usercontent.google.com/download?c=site",
+            str(tmp_path / "app.html"),
+        )
+
+    def test_download_site_raises_not_ready_when_queued_and_error_when_failed(self, tmp_path):
+        queued = [None] * 25
+        queued[0] = "site-q"
+        queued[2] = 10
+        queued[4] = 2
+        queued[24] = ["Pending.html", "text/html", None, None, None, [1, "prompt", "en", True]]
+
+        failed = [None] * 25
+        failed[0] = "site-f"
+        failed[2] = 10
+        failed[4] = 4
+        failed[24] = ["Failed.html", "text/html", None, None, None, [1, "prompt", "en", True]]
+
+        mixin = DownloadMixin.__new__(DownloadMixin)
+        mixin._list_raw = MagicMock(return_value=[queued, failed])
+
+        with pytest.raises(ArtifactNotReadyError):
+            mixin.download_site("nb-1", str(tmp_path / "q.html"), artifact_id="site-q")
+
+        with pytest.raises(ArtifactDownloadError, match="generation failed"):
+            mixin.download_site("nb-1", str(tmp_path / "f.html"), artifact_id="site-f")
+
+    def test_extract_app_data_error_log_omits_raw_html_payload(self, caplog):
+        mixin = DownloadMixin.__new__(DownloadMixin)
+        secret_html = "<html><body>PRIVATE_NOTEBOOK_SECRET_TEXT</body></html>"
+
+        with (
+            caplog.at_level("ERROR", logger="notebooklm_mcp.api"),
+            pytest.raises(ArtifactParseError),
+        ):
+            mixin._extract_app_data(secret_html)
+
+        assert "PRIVATE_NOTEBOOK_SECRET_TEXT" not in caplog.text
+        assert f"{len(secret_html)} bytes" in caplog.text
+
+    @pytest.mark.parametrize(
+        "title",
+        [
+            b"System Design in Practice",
+            b"UX Design Interactive Lab",
+            b"OAuth 2.0 Sign In Flow Guide",
+        ],
+    )
+    def test_html_login_redirect_does_not_false_positive_on_design_or_auth_titles(self, title):
+        html_bytes = b"<!DOCTYPE html><html><head><title>" + title + b"</title></head></html>"
+        assert DownloadMixin._is_html_login_redirect(html_bytes) is False
+
+    @pytest.mark.parametrize(
+        ("chunk", "final_url"),
+        [
+            (b"<html><head><title>Sign in</title></head></html>", ""),
+            (b"<html><body>ok</body></html>", "https://sub.accounts.google.com/v3/signin"),
+        ],
+    )
+    def test_html_login_redirect_detects_exact_title_and_subdomain(self, chunk, final_url):
+        assert DownloadMixin._is_html_login_redirect(chunk, final_url=final_url) is True
+
+    def test_download_data_table_excludes_type10_site_and_generic_file(self, tmp_path):
+        site_raw = [None] * 25
+        site_raw[0] = "site-1"
+        site_raw[2] = 10
+        site_raw[4] = 3
+        site_raw[24] = [
+            "App.html",
+            "text/html",
+            "https://drive.google.com/viewer/upload?ds=site",
+            "https://contribution.usercontent.google.com/download?c=site",
+        ]
+
+        file_raw = [None] * 25
+        file_raw[0] = "file-1"
+        file_raw[2] = 10
+        file_raw[4] = 3
+        file_raw[24] = [
+            "notes.pdf",
+            "application/pdf",
+            "https://drive.google.com/viewer/upload?ds=file",
+            "https://contribution.usercontent.google.com/download?c=file",
+        ]
+
+        mixin = DownloadMixin.__new__(DownloadMixin)
+        mixin._list_raw = MagicMock(return_value=[site_raw, file_raw])
+
+        with pytest.raises(ArtifactNotReadyError):
+            mixin.download_data_table("nb-1", str(tmp_path / "table.xlsx"))
+
+    def test_download_file_omitted_id_excludes_site_and_xlsx(self, tmp_path):
+        site_raw = [None] * 25
+        site_raw[0] = "site-1"
+        site_raw[2] = 10
+        site_raw[4] = 3
+        site_raw[24] = [
+            "App.html",
+            "text/html",
+            "https://drive.google.com/viewer/upload?ds=site",
+            "https://contribution.usercontent.google.com/download?c=site",
+        ]
+
+        xlsx_raw = [None] * 25
+        xlsx_raw[0] = "xlsx-1"
+        xlsx_raw[2] = 10
+        xlsx_raw[4] = 3
+        xlsx_raw[24] = [
+            "table.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "https://drive.google.com/viewer/upload?ds=tbl",
+            "https://contribution.usercontent.google.com/download?c=tbl",
+        ]
+
+        mixin = DownloadMixin.__new__(DownloadMixin)
+        mixin._list_raw = MagicMock(return_value=[site_raw, xlsx_raw])
+
+        with pytest.raises(ArtifactNotReadyError):
+            mixin.download_file("nb-1", str(tmp_path / "out.bin"))
+
+    def test_download_site_recognizes_failed_web_craft_without_filename_and_rejects_untrusted_url(
+        self, tmp_path
+    ):
+        failed_no_filename = [None] * 25
+        failed_no_filename[0] = "site-fail"
+        failed_no_filename[2] = 10
+        failed_no_filename[4] = 4
+        failed_no_filename[24] = [None, None, None, None, None, [1, "prompt", "en", True]]
+
+        mixin = DownloadMixin.__new__(DownloadMixin)
+        mixin._list_raw = MagicMock(return_value=[failed_no_filename])
+
+        with pytest.raises(ArtifactDownloadError, match="generation failed"):
+            mixin.download_site("nb-1", str(tmp_path / "fail.html"), artifact_id="site-fail")
+
+        untrusted_site = [None] * 25
+        untrusted_site[0] = "site-bad-url"
+        untrusted_site[2] = 10
+        untrusted_site[4] = 3
+        untrusted_site[24] = [
+            "App.html",
+            "text/html",
+            None,
+            "https://evil.example.com/app.html",
+        ]
+        mixin._list_raw = MagicMock(return_value=[untrusted_site])
+
+        with pytest.raises(ArtifactParseError, match="trusted Google host"):
+            mixin.download_site("nb-1", str(tmp_path / "bad.html"), artifact_id="site-bad-url")

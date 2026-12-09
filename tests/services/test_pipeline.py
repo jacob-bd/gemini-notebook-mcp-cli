@@ -252,3 +252,23 @@ def test_pipeline_create_rejects_comic_step_and_writes_nothing(pipelines_dir):
             [{"action": "studio_create", "params": {"artifact_type": "comic"}}],
         )
     assert not (pipelines_dir / "comic-pipe.yaml").exists()
+
+
+def test_studio_create_site_step_rejected_before_api_call(mock_client):
+    from notebooklm_tools.services.pipeline import _execute_step
+
+    with patch("notebooklm_tools.services.pipeline.studio_service") as mock_studio:
+        with pytest.raises(ValidationError, match="not supported in batch/pipeline"):
+            _execute_step(mock_client, "nb-1", "studio_create", {"artifact_type": "site"})
+        mock_studio.create_artifact.assert_not_called()
+    mock_client.create_site.assert_not_called()
+
+
+def test_pipeline_create_rejects_site_step_and_writes_nothing(pipelines_dir):
+    with pytest.raises(ValidationError, match="not supported in batch/pipeline"):
+        pipeline_create(
+            "site-pipe",
+            "desc",
+            [{"action": "studio_create", "params": {"artifact_type": "site"}}],
+        )
+    assert not (pipelines_dir / "site-pipe.yaml").exists()

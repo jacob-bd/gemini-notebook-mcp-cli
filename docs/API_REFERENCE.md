@@ -640,8 +640,9 @@ Initiates a Deep Research session with extended web crawling and AI-generated re
 # Example: [null, [1], ["enterprise kubernetes trends 2025", 1], 5, "549e31df-..."]
 
 # Response
-["task_id", "report_id"]
-# Example: ["a02dd39b-94c0-443e-b9e4-9c15ab9016c5", null]
+["report_token", "task_uuid"]
+# Example: ["ChBl...", "a02dd39b-94c0-443e-b9e4-9c15ab9016c5"]
+# Note: Slot 1 (task_uuid) is the polling/import ID returned by e3bVqc and accepted by LBwxtb.
 ```
 
 ### `e3bVqc` - Poll Research Results
@@ -1853,7 +1854,7 @@ null  # Null on success
 | 7 | Infographic | `R7cb6c` |
 | 8 | Slide Deck | `R7cb6c` |
 | 9 | Data Table | `R7cb6c` |
-| 10 | Data Table file export (XLSX/CSV/...) | `R7cb6c` |
+| 10 | Data Table file export (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` / `.xlsx`), **Interactive Site** (`content_studio_web_craft`: `content[24][5] = [1, focus_prompt, language, true]`, `text/html` / `.html`), or generic Studio file export | `R7cb6c` |
 | 11 | Interactive Report (embeds Studio elements; options at index 34) | `R7cb6c` + `v9rmvd` + `rc3d8d`/`Rytqqe` |
 | 12 | Comic (PDF; options at `[38]`, output at `[38][3]`) | `R7cb6c` |
 | N/A | Mind Map | `yyryJe` + `CYK0Xb` (separate RPCs) |

@@ -442,6 +442,13 @@ def poll_research(
             else None
         ),
     }
+    if result.get("error_code") == "research_task_not_found":
+        response["error_code"] = "research_task_not_found"
+        response["message"] = result.get("message")
+        response["next_action"] = (
+            "Reconcile the original task ID before polling or importing sources; "
+            "do not select a different task."
+        )
     if import_error is not None:
         response["import_error"] = import_error
         if import_error == "import_task_identity_required":

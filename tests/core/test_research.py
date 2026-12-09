@@ -141,11 +141,10 @@ class TestPollResearchMultiTaskFallback:
     @patch.object(ResearchMixin, "_build_url", return_value="http://test")
     @patch.object(ResearchMixin, "_parse_response")
     @patch.object(ResearchMixin, "_extract_rpc_result")
-    def test_multi_task_mutated_id_returns_most_recent(
+    def test_multi_task_missing_explicit_id_never_returns_most_recent(
         self, mock_extract, mock_parse, mock_url, mock_body, mock_get_client
     ):
-        """When target_task_id doesn't match any task in a multi-task notebook,
-        poll_research should return the most recent task, not None."""
+        """An explicit ID must not be replaced by a different task."""
         mixin = ResearchMixin(cookies={"test": "cookie"}, csrf_token="test")
         mock_response = MagicMock()
         mock_response.raise_for_status = MagicMock()
@@ -159,20 +158,21 @@ class TestPollResearchMultiTaskFallback:
 
         result = mixin.poll_research("nb-1", target_task_id="original-deep-id")
 
-        # Should NOT return None — should fall back to the most recent task
-        assert result is not None
-        assert result["task_id"] == "fast-task-id"
+        assert result["status"] == "no_research"
+        assert result["error_code"] == "research_task_not_found"
+        assert result["task_id"] == "original-deep-id"
+        assert result["sources"] == []
+        assert result["report"] == ""
 
     @patch.object(ResearchMixin, "_get_client")
     @patch.object(ResearchMixin, "_build_request_body", return_value="body")
     @patch.object(ResearchMixin, "_build_url", return_value="http://test")
     @patch.object(ResearchMixin, "_parse_response")
     @patch.object(ResearchMixin, "_extract_rpc_result")
-    def test_multi_task_prefers_in_progress(
+    def test_missing_explicit_id_does_not_choose_in_progress(
         self, mock_extract, mock_parse, mock_url, mock_body, mock_get_client
     ):
-        """When multiple tasks exist and target_task_id doesn't match,
-        an in-progress task should be preferred over a completed one."""
+        """In-progress fallback is unsafe when the caller specified a task ID."""
         mixin = ResearchMixin(cookies={"test": "cookie"}, csrf_token="test")
         mock_response = MagicMock()
         mock_response.raise_for_status = MagicMock()
@@ -186,6 +186,7 @@ class TestPollResearchMultiTaskFallback:
 
         result = mixin.poll_research("nb-1", target_task_id="original-deep-id")
 
-        assert result is not None
-        assert result["task_id"] == "deep-task-id"
-        assert result["status"] == "in_progress"
+        assert result["status"] == "no_research"
+        assert result["task_id"] == "original-deep-id"
+        assert result["sources"] == []
+        assert result["error_code"] == "research_task_not_found"

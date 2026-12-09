@@ -688,7 +688,7 @@ class TestImportResearch:
         call_args = mock_client.import_research_sources.call_args
         assert call_args.kwargs["sources"] == [sources[1]]
 
-    def test_import_cited_only_falls_back_to_all_sources_without_citations(self, mock_client):
+    def test_import_cited_only_without_verifiable_citations_fails_closed(self, mock_client):
         sources = [
             {"index": 0, "title": "A", "url": "https://example.com/a"},
             {"index": 1, "title": "B", "url": "https://example.com/b"},
@@ -698,12 +698,11 @@ class TestImportResearch:
             "sources": sources,
             "report": "The report has no citation markers or bibliography.",
         }
-        mock_client.import_research_sources.return_value = [{"title": "A"}, {"title": "B"}]
 
-        import_research(mock_client, "nb-1", "task-1", cited_only=True)
+        with pytest.raises(ValidationError, match="No verifiable cited sources"):
+            import_research(mock_client, "nb-1", "task-1", cited_only=True)
 
-        call_args = mock_client.import_research_sources.call_args
-        assert call_args.kwargs["sources"] == sources
+        mock_client.import_research_sources.assert_not_called()
 
     def test_annotate_cited_sources_skips_duplicate_title_false_positive(self):
         sources = [

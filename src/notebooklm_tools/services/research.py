@@ -519,13 +519,19 @@ def import_research(
             all_sources,
         )
         cited_sources = [
-            source for position, source in enumerate(all_sources) if position in cited_positions
+            source
+            for position, source in enumerate(all_sources)
+            if position in cited_positions and _is_importable_source(source)
         ]
-        sources_to_import = (
-            cited_sources
-            if cited_sources and any(_is_importable_source(source) for source in cited_sources)
-            else all_sources
-        )
+        if not cited_sources:
+            raise ValidationError(
+                "No verifiable cited sources available; nothing was imported.",
+                user_message=(
+                    "No importable cited sources were found. "
+                    "Omit cited_only to request importing all sources explicitly."
+                ),
+            )
+        sources_to_import = cited_sources
     elif source_indices is not None:
         sources_to_import = [
             all_sources[idx] for idx in source_indices if 0 <= idx < len(all_sources)

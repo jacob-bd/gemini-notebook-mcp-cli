@@ -207,7 +207,7 @@ class TestPollResearch:
     def test_completed_status_marks_cited_sources(self, mock_client):
         report = (
             "The report relies on the second source [1].\n\n"
-            "1. Cited Paper, [https://example.com/cited](https://example.com/cited)"
+            "## References\n1. Cited Paper, [https://example.com/cited](https://example.com/cited)"
         )
         mock_client.poll_research.return_value = {
             "status": "completed",
@@ -652,7 +652,7 @@ class TestImportResearch:
             "sources": sources,
             "report": (
                 "NotebookLM cites bibliography item one [1].\n\n"
-                "1. Cited, [https://example.com/cited](https://example.com/cited)"
+                "## References\n1. Cited, [https://example.com/cited](https://example.com/cited)"
             ),
         }
         mock_client.import_research_sources.return_value = [{"title": "Cited"}]
@@ -672,7 +672,7 @@ class TestImportResearch:
             "sources": sources,
             "report": (
                 "The report cites the second source [1].\n\n"
-                "1. Cited, [https://example.com/cited](https://example.com/cited)"
+                "## References\n1. Cited, [https://example.com/cited](https://example.com/cited)"
             ),
         }
         mock_client.import_research_sources.return_value = [{"title": "Cited"}]
@@ -719,7 +719,7 @@ class TestImportResearch:
         ]
         report = (
             "Embedding-Based Context-Aware Reranker improves retrieval [1].\n\n"
-            "1. Embedding-Based Context-Aware Reranker, "
+            "## References\n1. Embedding-Based Context-Aware Reranker, "
             "[https://example.com/paper-v2](https://example.com/paper-v2)"
         )
 

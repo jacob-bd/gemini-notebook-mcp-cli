@@ -22,7 +22,11 @@ NO_RESEARCH_GRACE_SECONDS = 90
 NO_RESEARCH_RETRY_INTERVAL = 5
 
 _CITATION_MARKER_RE = re.compile(r"\[([0-9][0-9\s,;\-\u2013\u2014]*)\]")
-_BIBLIOGRAPHY_LINE_RE = re.compile(r"^\s*(\d+)\.\s+(.+)$", re.MULTILINE)
+_BIBLIOGRAPHY_LINE_RE = re.compile(r"^[ \t]*(\d+)\.[ \t]+(.+)[ \t]*$")
+_BIBLIOGRAPHY_HEADING_RE = re.compile(
+    r"(?im)^[ \t]{0,3}(?:#{1,6}[ \t]+)?"
+    r"(?:sources|references|bibliography|works cited|citations)[ \t]*:?[ \t]*$"
+)
 _URL_RE = re.compile(r"https?://[^\s<>\])]+")
 _TRAILING_URL_CHARS = ".,;:!?)]}"
 
@@ -117,23 +121,37 @@ def _parse_citation_numbers(report: str) -> set[int]:
     return numbers
 
 
-def _parse_bibliography_urls(report: str) -> dict[int, str]:
-    """Resolve only unambiguous numbered bibliography entries to unique URLs.
+def _parse_bibliography_urls(report: str) -> tuple[dict[int, str], str]:
+    """Resolve only a structurally identified trailing reference section.
 
-    A repeated number with conflicting URLs, a numbered line without a URL,
-    or a line containing multiple distinct URLs is insufficient authorization
-    for a non-idempotent cited-only import.
+    A numbered narrative instruction is not bibliography authority. Require
+    a recognized standalone heading and a terminal block containing only
+    numbered reference entries, each with exactly one URL. We intentionally
+    reject unrecognized/provider-changed formats instead of guessing.
     """
-    candidates: defaultdict[int, set[str]] = defaultdict(set)
-    for match in _BIBLIOGRAPHY_LINE_RE.finditer(report):
+    headings = list(_BIBLIOGRAPHY_HEADING_RE.finditer(report))
+    if not headings:
+        return {}, report
+
+    heading = headings[-1]
+    body = report[: heading.start()]
+    tail = report[heading.end() :]
+    bibliography: dict[int, str] = {}
+    expected_number = 1
+    for line in tail.splitlines():
+        if not line.strip():
+            continue
+        match = _BIBLIOGRAPHY_LINE_RE.fullmatch(line)
+        if not match:
+            return {}, report
         number = int(match.group(1))
         urls = _extract_urls(match.group(2))
-        candidates[number].add(urls[0] if len(urls) == 1 else "")
-    return {
-        number: next(iter(urls))
-        for number, urls in candidates.items()
-        if len(urls) == 1 and "" not in urls
-    }
+        if number != expected_number or len(urls) != 1:
+            return {}, report
+        bibliography[number] = urls[0]
+        expected_number += 1
+
+    return bibliography, body
 
 
 def _source_url(source: object) -> str:
@@ -179,11 +197,9 @@ def _derive_cited_source_positions(report: str, sources: list[object]) -> set[in
         return set()
 
     url_to_positions = _source_positions_by_url(sources)
-    bibliography = _parse_bibliography_urls(report)
-    # Ignore numbered bibliography entries themselves when finding inline
-    # references. A reference list without a citation in the report body
-    # cannot authorize an import.
-    body = _BIBLIOGRAPHY_LINE_RE.sub("", report)
+    # Only a recognized trailing references block can bind citation markers.
+    # Without that structure, even a numbered narrative line is not evidence.
+    bibliography, body = _parse_bibliography_urls(report)
     cited_positions: set[int] = set()
     for citation_number in _parse_citation_numbers(body):
         url = bibliography.get(citation_number)

@@ -58,7 +58,10 @@ def test_cited_only_imports_just_the_verified_source():
         {"title": "Uncited source", "url": "https://example.org/other", "result_type": 1},
         {"title": "Cited source", "url": "https://example.org/cited", "result_type": 1},
     ]
-    report = "See citation [1].\n\n1. Cited source, [https://example.org/cited](https://example.org/cited)"
+    report = (
+        "See citation [1].\n\n## References\n"
+        "1. Cited source, [https://example.org/cited](https://example.org/cited)"
+    )
     client = _client(sources, report)
 
     import_research(client, "notebook-1", "task-1", cited_only=True)

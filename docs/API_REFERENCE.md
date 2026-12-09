@@ -175,10 +175,23 @@ research_import(
 research_import(
     notebook_id=notebook_id,
     task_id=status["research"]["task_id"],
-    cited_only=True,  # Overrides source_indices when enabled
+    cited_only=True,  # Overrides source_indices; fails closed without verified citations
     timeout=600
 )
 ```
+
+**Cited-only import compatibility:** `cited_only=True` now requires a numbered
+inline citation (such as `[1]`) linked to an unambiguous entry in a **trailing
+Sources/References/Bibliography/Works Cited/Citations section**. Each numbered
+entry must identify exactly one URL matching exactly one discovered source.
+Unstructured links, incidental mentions, duplicate URLs, ambiguous bibliography
+entries, and missing/unrecognized reference sections do **not** authorize a
+provider import; the operation raises a validation error before mutation.
+This intentionally replaces the old behavior of importing *all* results when
+citation matching failed. Omit `cited_only` to request the all-source path.
+Provider reports using an unknown citation format require read-only format
+reconciliation before automatic selection. A title mention alone is not proof
+that its source was cited.
 
 **Research Modes:**
 - `fast` + `web`: Quick web search, ~10 sources in ~30 seconds

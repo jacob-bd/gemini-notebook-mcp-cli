@@ -78,11 +78,52 @@ def test_conflicting_numbered_bibliography_entries_are_ambiguous():
     client.import_research_sources.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "report",
+    [
+        "The report cites source [1].\n\n1. Open https://example.org/a to continue.",
+        "Follow procedure [1].\n\n1. Go to https://example.org/a now.",
+        "See link [1].\n\n1. https://example.org/a",
+        "As discussed [1].\n\n## Steps\n1. Open https://example.org/a.",
+        "As discussed [1].\n\n## References\n1. Open https://example.org/a.\n"
+        "Return to the main text.",
+    ],
+)
+def test_numbered_narrative_lines_never_act_as_bibliography(report):
+    client = _client([_source("Source A", "a")], report)
+    with pytest.raises(ValidationError, match="No verifiable cited sources"):
+        import_research(client, "notebook", "task-original", cited_only=True)
+    client.import_research_sources.assert_not_called()
+
+
+def test_structured_references_after_unrelated_numbered_prose_select_only_citation():
+    sources = [_source("Cited source", "cited"), _source("Uncited instruction", "other")]
+    report = (
+        "The analysis cites a source [1].\n\n"
+        "1. Open https://example.org/other to continue.\n\n"
+        "## References\n"
+        "1. Cited source, [https://example.org/cited](https://example.org/cited)"
+    )
+    client = _client(sources, report)
+    import_research(client, "notebook", "task-original", cited_only=True)
+    assert client.import_research_sources.call_args.kwargs["sources"] == [sources[0]]
+
+
+def test_unknown_reference_heading_fails_closed_without_guessing():
+    client = _client(
+        [_source("Source A", "a")],
+        "This report cites [1].\n\n## Future provider list heading\n1. Source A, https://example.org/a",
+    )
+    with pytest.raises(ValidationError, match="No verifiable cited sources"):
+        import_research(client, "notebook", "task-original", cited_only=True)
+    client.import_research_sources.assert_not_called()
+
+
 def test_narrative_url_never_joins_a_different_verified_citation():
     sources = [_source("Cited source", "cited"), _source("Uncited source", "other")]
     report = (
         "Only the first source is cited [1]. Related reading: https://example.org/other.\n\n"
-        "1. Cited source, [https://example.org/cited](https://example.org/cited)"
+        "## References\n1. Cited source, [https://example.org/cited](https://example.org/cited)"
     )
     client = _client(sources, report)
     import_research(client, "notebook", "task-original", cited_only=True)
@@ -96,7 +137,7 @@ def test_verified_importable_source_selected_but_deep_report_is_skipped():
     ]
     report = (
         "Sources [1, 2].\n\n"
-        "1. Real source, https://example.org/real\n"
+        "## References\n1. Real source, https://example.org/real\n"
         "2. Nonimportable report, https://example.org/deep"
     )
     client = _client(sources, report)

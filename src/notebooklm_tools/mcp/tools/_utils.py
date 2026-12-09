@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import threading
+import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, ParamSpec, TypeAlias, TypeVar, cast
@@ -438,8 +439,19 @@ def unlogged_tool() -> Callable[[Callable[P, R]], Callable[P, R]]:
     return decorator
 
 
+def _safe_result_outcome(result: Any) -> str:
+    """Report a fixed outcome, never a caller-controlled status or payload."""
+    if type(result) is dict:
+        status = result.get("status")
+        if type(status) is str and status == "in_progress":
+            return "in_progress"
+        if (type(status) is str and status == "error") or "error" in result:
+            return "error"
+    return "completed"
+
+
 def logged_tool() -> Callable[[Callable[P, Any]], Callable[P, Any]]:
-    """Decorator that adds MCP request/response logging to a tool.
+    """Decorator that adds metadata-only MCP request/response logging to a tool.
 
     Decorated tools are added to the internal registry for later MCP server
     registration via ``register_all_tools()`` rather than being registered
@@ -458,20 +470,26 @@ def logged_tool() -> Callable[[Callable[P, Any]], Callable[P, Any]]:
             async def async_wrapper(*args: P.args, **kwargs: P.kwargs) -> Any:
                 args, kwargs = _resolve_notebook_alias(sig, args, kwargs)
                 tool_name = async_func.__name__
-                if mcp_logger.isEnabledFor(logging.DEBUG):
-                    params = _sanitize_params({k: v for k, v in kwargs.items() if v is not None})
-                    mcp_logger.debug(f"MCP Request: {tool_name}({json.dumps(params, default=str)})")
+                started = time.perf_counter()
+                mcp_logger.debug("MCP Request: %s", tool_name)
+                try:
+                    result: Any = await async_func(*args, **kwargs)
+                    maybe_attach_mcp_notice(result)
+                    maybe_attach_active_profile_note(result, tool_name)
+                except Exception:
+                    mcp_logger.debug(
+                        "MCP Response: %s outcome=error duration_ms=%.1f",
+                        tool_name,
+                        max(0.0, (time.perf_counter() - started) * 1000),
+                    )
+                    raise
 
-                result: Any = await async_func(*args, **kwargs)
-                maybe_attach_mcp_notice(result)
-                maybe_attach_active_profile_note(result, tool_name)
-
-                if mcp_logger.isEnabledFor(logging.DEBUG):
-                    result_str = json.dumps(_redact(result), default=str)
-                    if len(result_str) > 1000:
-                        result_str = result_str[:1000] + "..."
-                    mcp_logger.debug(f"MCP Response: {tool_name} -> {result_str}")
-
+                mcp_logger.debug(
+                    "MCP Response: %s outcome=%s duration_ms=%.1f",
+                    tool_name,
+                    _safe_result_outcome(result),
+                    max(0.0, (time.perf_counter() - started) * 1000),
+                )
                 return result
 
             wrapper = cast(Callable[P, R], async_wrapper)
@@ -482,20 +500,26 @@ def logged_tool() -> Callable[[Callable[P, Any]], Callable[P, Any]]:
             def sync_wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
                 args, kwargs = _resolve_notebook_alias(sig, args, kwargs)
                 tool_name = sync_func.__name__
-                if mcp_logger.isEnabledFor(logging.DEBUG):
-                    params = _sanitize_params({k: v for k, v in kwargs.items() if v is not None})
-                    mcp_logger.debug(f"MCP Request: {tool_name}({json.dumps(params, default=str)})")
+                started = time.perf_counter()
+                mcp_logger.debug("MCP Request: %s", tool_name)
+                try:
+                    result: R = sync_func(*args, **kwargs)
+                    maybe_attach_mcp_notice(result)
+                    maybe_attach_active_profile_note(result, tool_name)
+                except Exception:
+                    mcp_logger.debug(
+                        "MCP Response: %s outcome=error duration_ms=%.1f",
+                        tool_name,
+                        max(0.0, (time.perf_counter() - started) * 1000),
+                    )
+                    raise
 
-                result: R = sync_func(*args, **kwargs)
-                maybe_attach_mcp_notice(result)
-                maybe_attach_active_profile_note(result, tool_name)
-
-                if mcp_logger.isEnabledFor(logging.DEBUG):
-                    result_str = json.dumps(_redact(result), default=str)
-                    if len(result_str) > 1000:
-                        result_str = result_str[:1000] + "..."
-                    mcp_logger.debug(f"MCP Response: {tool_name} -> {result_str}")
-
+                mcp_logger.debug(
+                    "MCP Response: %s outcome=%s duration_ms=%.1f",
+                    tool_name,
+                    _safe_result_outcome(result),
+                    max(0.0, (time.perf_counter() - started) * 1000),
+                )
                 return result
 
             wrapper = sync_wrapper

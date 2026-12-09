@@ -3,6 +3,7 @@
 import json
 from unittest.mock import MagicMock, patch
 
+import click
 import pytest
 from typer.testing import CliRunner
 
@@ -401,7 +402,8 @@ def test_comic_create_has_no_short_focus_flag(runner):
     result = runner.invoke(main_app, ["comic", "create", "nb-1", "-f", "heist", "--confirm"])
 
     assert result.exit_code == 2
-    assert "No such option: -f" in result.output
+    # CI forces color, which splits the message with escape codes.
+    assert "No such option: -f" in click.unstyle(result.output)
 
 
 def test_create_comic_verb_delegates_to_studio_create(runner):

@@ -203,6 +203,13 @@ def check_status(
     Use --max-wait 0 for a single status check.
     """
     try:
+        if poll_interval <= 0:
+            raise typer.BadParameter(
+                "Must be a positive number of seconds.", param_hint="--poll-interval"
+            )
+        if max_wait < 0:
+            raise typer.BadParameter("Must be zero or more seconds.", param_hint="--max-wait")
+
         notebook_id = get_alias_manager().resolve(notebook_id)
         if task_id:
             task_id = get_alias_manager().resolve(task_id)
@@ -218,9 +225,9 @@ def check_status(
 
                 import time
 
-                elapsed = 0
+                deadline = time.monotonic() + max_wait
                 with get_client(profile) as client:
-                    while elapsed < max_wait:
+                    while True:
                         result = research_service.poll_research(
                             client,
                             notebook_id,
@@ -229,8 +236,10 @@ def check_status(
                         )
                         if result["status"] == "completed":
                             break
-                        time.sleep(poll_interval)
-                        elapsed += poll_interval
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            break
+                        time.sleep(min(poll_interval, remaining))
         else:
             with get_client(profile) as client:
                 result = research_service.poll_research(

@@ -628,7 +628,7 @@ class ConversationMixin(BaseClient):
                 response.raise_for_status()
                 response_text = response.text
 
-        logger.debug("Raw query response (first 2000 chars): %s", response_text[:2000])
+        logger.debug("Query response received: characters=%d", len(response_text))
 
         # Parse streaming response
         answer_text, citation_data, server_conv_id = self._parse_query_response(response_text)

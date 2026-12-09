@@ -42,7 +42,7 @@ class UsageMixin(BaseClient):
         result = self._call_rpc(self.RPC_GET_USAGE, [self._get_usage_header()])
 
         if not isinstance(result, list) or len(result) < 2 or not isinstance(result[1], list):
-            logger.debug("Unexpected usage payload shape: %r", result)
+            logger.debug("Unexpected usage payload type: %s", type(result).__name__)
             return []
 
         windows = []

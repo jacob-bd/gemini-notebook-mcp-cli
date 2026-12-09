@@ -66,7 +66,7 @@ class NotebookMixin(BaseClient):
                 logger.debug(f"Result length: {len(result) if isinstance(result, list) else 'N/A'}")
                 if isinstance(result, list) and len(result) > 0:
                     logger.debug(f"First item type: {type(result[0])}")
-                    logger.debug(f"First item: {str(result[0])[:500]}...")
+                    logger.debug("Notebook list entry present; response body redacted")
 
         notebooks = []
         if result and isinstance(result, list):

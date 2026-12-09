@@ -1481,9 +1481,8 @@ class DownloadMixin(BaseClient):
 
         except (IndexError, TypeError) as e:
             logger.error(f"Error parsing artifact content for {artifact_id}: {e}")
-            # Log truncated response for debugging
-            result_preview = str(result)[:500] if result else "None"
-            logger.debug(f"Response preview: {result_preview}...")
+            # Avoid serializing private notebook/artifact data, even in debug logs.
+            logger.debug("Artifact response shape invalid: type=%s", type(result).__name__)
             raise ArtifactDownloadError(
                 "interactive", details=f"Unexpected API response structure: {e}"
             ) from e
@@ -1530,10 +1529,9 @@ class DownloadMixin(BaseClient):
                 data = json.loads(decoded_json)
                 logger.debug("Extracted app data using data-app-data attribute")
                 return data
-            except json.JSONDecodeError as e:
+            except json.JSONDecodeError:
                 # Log the error but try other patterns
-                logger.debug(f"Failed to parse data-app-data JSON: {e}")
-                logger.debug(f"JSON preview: {decoded_json[:200]}...")
+                logger.debug("Failed to parse data-app-data JSON (payload redacted)")
 
         # Pattern 2: <script id="application-data"> tag
         match = re.search(
@@ -1546,8 +1544,8 @@ class DownloadMixin(BaseClient):
                 data = json.loads(match.group(1))
                 logger.debug("Extracted app data using script tag")
                 return data
-            except json.JSONDecodeError as e:
-                logger.debug(f"Failed to parse script tag JSON: {e}")
+            except json.JSONDecodeError:
+                logger.debug("Failed to parse script tag JSON (payload redacted)")
 
         # Pattern 3: data-state or data-config attributes (additional fallback)
         for attr in ["data-state", "data-config", "data-initial-state"]:
@@ -1562,9 +1560,8 @@ class DownloadMixin(BaseClient):
                 except json.JSONDecodeError:
                     continue
 
-        # No patterns matched - provide detailed error
-        html_preview = html_content[:500] if html_content else "Empty"
-        logger.error(f"Failed to extract app data. HTML preview: {html_preview}...")
+        # A failing parse is common; never dump private artifact HTML into logs.
+        logger.error("Failed to extract app data (HTML body redacted)")
 
         raise ArtifactParseError(
             "interactive",

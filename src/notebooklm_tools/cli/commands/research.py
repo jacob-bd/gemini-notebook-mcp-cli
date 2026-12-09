@@ -347,6 +347,12 @@ def import_research(
         if indices:
             source_indices = [int(i.strip()) for i in indices.split(",")]
 
+        # Task IDs are opaque provider identifiers, not notebook aliases.
+        # Reject modified explicit IDs before opening a client or resolving a notebook.
+        if task_id is not None and (not task_id.strip() or task_id != task_id.strip()):
+            console.print("[red]Error:[/red] Exact, unmodified research task ID is required.")
+            raise typer.Exit(1)
+
         notebook_id = get_alias_manager().resolve(notebook_id)
 
         with get_client(profile) as client:
@@ -371,9 +377,8 @@ def import_research(
                     raise typer.Exit(1)
 
                 console.print(f"[dim]Using task: {task_id}[/dim]")
-            else:
-                task_id = get_alias_manager().resolve(task_id)
-
+            # Do not resolve explicitly supplied research task IDs through the
+            # mutable notebook alias registry. Auto-detect remains unchanged.
             result = research_service.import_research(
                 client,
                 notebook_id,

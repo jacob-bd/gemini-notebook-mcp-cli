@@ -1,9 +1,11 @@
-"""Durable, fail-closed at-most-once guard for automatic research imports.
+"""Durable, fail-closed at-most-once guard for research source imports.
 
-A claim is created *before* a provider mutation. A missing confirmation is
-never an invitation to replay the mutation, including after a process restart.
-This protects one shared local storage root; it cannot deduplicate external
-clients, explicit manual imports, or other installations.
+Manual and automatic imports of the same notebook/task share an exclusive claim
+within one storage root. The claim deliberately does not partition on a profile
+label, which is not an authenticated account identity. Cross-profile collisions
+block an import rather than risk a duplicate write. Nothing here establishes
+principal identity across installations or makes a provider mutation idempotent.
+Uncertain outcomes require read-only reconciliation, never blind replay.
 """
 
 from __future__ import annotations
@@ -41,7 +43,7 @@ def _sync_parent(path: Path) -> None:
 
 
 def _claim_path(client: object, notebook_id: str, task_id: str) -> Path:
-    """Partition claims by configured account profile, notebook and task."""
+    """Conservatively deduplicate notebook/task across all local profiles."""
     # The client must prove the exact account profile used to load its cookies.
     # A configured *default* profile is not proof of this client's identity.
     profile = getattr(client, "_profile_name", None)
@@ -65,9 +67,44 @@ def _claim_path(client: object, notebook_id: str, task_id: str) -> Path:
         raise ValueError("Unsafe automatic import claim directory")
     if created:
         _sync_parent(storage_root)
-    identity = json.dumps([profile, notebook_id, task_id], separators=(",", ":"))
+    # The configured profile is an eligibility check, not authenticated user
+    # identity. A shared notebook/task key is deliberately conservative: it
+    # can deny a second legitimate attempt after a profile switch, but will
+    # never authorize an extra provider mutation on the strength of a label.
+    identity = json.dumps(["notebook-task-v2", notebook_id, task_id], separators=(",", ":"))
     digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()
     return root / (digest + ".json")
+
+
+def _legacy_claim_paths(client: object, notebook_id: str, task_id: str, root: Path) -> list[Path]:
+    """Find possible historical claims for registered local profiles, read-only.
+
+    Old receipts were hashed by a profile label. We cannot reverse arbitrary
+    hashes or discover deleted profile names; a bounded scan of still-existing
+    profile directories catches common renamed/default-profile transitions.
+    """
+    profile = getattr(client, "_profile_name", None)
+    if not isinstance(profile, str) or not profile.strip():
+        raise ValueError("Legacy research claim has no bound profile")
+    names = {profile}
+    profiles_dir = root.parent / "profiles"
+    _reject_links(profiles_dir)
+    if profiles_dir.exists():
+        if not profiles_dir.is_dir():
+            raise ValueError("Unsafe profile directory for legacy claim scan")
+        for count, child in enumerate(profiles_dir.iterdir()):
+            if count >= 2048:
+                raise ValueError("Too many profiles to safely reconcile legacy claims")
+            _reject_links(child)
+            if child.is_dir():
+                names.add(child.name)
+
+    paths = []
+    for name in sorted(names):
+        identity = json.dumps([name, notebook_id, task_id], separators=(",", ":"))
+        digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+        paths.append(root / (digest + ".json"))
+    return paths
 
 
 def _confirmed(path: Path) -> bool:
@@ -115,6 +152,18 @@ def import_once(
     """
     try:
         path = _claim_path(client, notebook_id, task_id)
+    except (OSError, ValueError, TypeError):
+        return None, "guard_unavailable", "import_guard_unavailable"
+
+    # Older releases used profile-scoped auto-import claims. Inspect the
+    # current and other still-registered local profiles before any new send.
+    # Removed profile names and independent storage roots remain unknowable.
+    try:
+        for legacy in _legacy_claim_paths(client, notebook_id, task_id, path.parent):
+            if os.path.lexists(legacy):
+                if _confirmed(legacy):
+                    return True, "confirmed", None
+                return None, "unconfirmed", "import_unconfirmed"
     except (OSError, ValueError, TypeError):
         return None, "guard_unavailable", "import_guard_unavailable"
 

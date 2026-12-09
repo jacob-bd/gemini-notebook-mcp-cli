@@ -47,7 +47,7 @@ def test_failed_provider_operation_stays_unconfirmed_across_clients():
     assert sends == ["sent"]
 
 
-def test_profile_notebook_and_task_are_independent():
+def test_profile_switch_cannot_replay_the_same_notebook_task():
     sends = []
     for client, notebook, task in (
         (_Client("one"), "nb", "task"),
@@ -57,7 +57,9 @@ def test_profile_notebook_and_task_are_independent():
     ):
         result = guard.import_once(client, notebook, task, lambda: sends.append(1))
         assert result == (True, "confirmed", None)
-    assert len(sends) == 4
+    # A profile label is NOT an authenticated principal; cross-profile
+    # collisions are conservatively blocked rather than used to send again.
+    assert len(sends) == 3
 
 
 def _process_attempt(args):

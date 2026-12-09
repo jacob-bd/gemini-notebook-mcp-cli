@@ -9,7 +9,7 @@ from ..core.constants import RESULT_TYPE_DEEP_REPORT
 from ..core.errors import RPCDriftError, RPCError
 from ._compat import TypedDict
 from ._research_import_guard import import_once
-from .errors import ServiceError, ValidationError
+from .errors import ConflictError, ServiceError, ValidationError
 
 VALID_SOURCES = ("web", "drive")
 VALID_MODES = ("fast", "deep")
@@ -420,7 +420,7 @@ def poll_research(
                 client,
                 notebook_id,
                 task_id,
-                lambda: import_research(client, notebook_id, task_id),
+                lambda: _import_research_after_claim(client, notebook_id, task_id),
             )
 
     response = {
@@ -467,33 +467,19 @@ def poll_research(
     return response
 
 
-def import_research(
+def _prepare_research_import(
     client: NotebookLMClient,
     notebook_id: str,
     task_id: str,
-    source_indices: list[int] | None = None,
-    timeout: float = 300.0,
-    cited_only: bool = False,
-) -> ResearchImportResult:
-    """Import discovered sources from a completed research task.
+    source_indices: list[int] | None,
+    cited_only: bool,
+) -> list[dict]:
+    """Read-only validation/selection before reserving a non-idempotent write.
 
-    Args:
-        client: Authenticated NotebookLM client
-        notebook_id: Notebook UUID
-        task_id: Research task ID
-        source_indices: Indices of sources to import (default: all)
-        timeout: HTTP timeout in seconds (default: 300s)
-        cited_only: Import only sources cited by the research report.
-            Overrides source_indices when enabled.
-
-    Returns:
-        ResearchImportResult
-
-    Raises:
-        ServiceError: If import fails or no sources available
+    The returned provider task ID must exactly match the original caller ID;
+    query/alias fallback never authorizes a mutation. This step is intentionally
+    before the claim so invalid/incomplete research does not poison a journal.
     """
-    # A manual import is a non-idempotent write. Never use alias, query, or
-    # provider fallback results as authority to import another research task.
     if not isinstance(task_id, str) or not task_id.strip() or task_id != task_id.strip():
         raise ValidationError(
             "Exact, unmodified research task ID is required.",
@@ -514,8 +500,7 @@ def import_research(
             user_message="Research task not found or incomplete. Wait until it completes.",
         )
 
-    returned_task_id = research_result.get("task_id")
-    if returned_task_id != task_id:
+    if research_result.get("task_id") != task_id:
         raise ServiceError(
             "Research task identity mismatch; import was not attempted.",
             user_message=(
@@ -556,26 +541,111 @@ def import_research(
             "No valid source indices provided.",
             user_message="None of the specified indices matched available sources.",
         )
+    return sources_to_import
 
+
+def _dispatch_research_import(
+    client: NotebookLMClient,
+    notebook_id: str,
+    task_id: str,
+    sources: list[dict],
+    timeout: float,
+) -> ResearchImportResult:
+    """The sole provider write path; only call from an acquired durable claim."""
     try:
         result = client.import_research_sources(
             notebook_id=notebook_id,
             task_id=task_id,
-            sources=sources_to_import,
+            sources=sources,
             timeout=timeout,
         )
-    except Exception as e:
-        raise ServiceError(f"Failed to import sources: {e}") from e
+    except Exception:
+        # The caller's claim remains unconfirmed even if the mutation succeeded.
+        # Avoid propagating raw provider exception text into operational logs.
+        raise ServiceError("Research import provider outcome is unknown.") from None
 
-    if result:
-        return {
-            "notebook_id": notebook_id,
-            "imported_count": len(result),
-            "imported_sources": result,
-            "message": f"Imported {len(result)} sources.",
-        }
+    if not result:
+        raise ServiceError(
+            "Source import returned no confirmation.",
+            user_message="Source import outcome is unknown; reconcile sources before retry.",
+        )
+    return {
+        "notebook_id": notebook_id,
+        "imported_count": len(result),
+        "imported_sources": result,
+        "message": f"Imported {len(result)} sources.",
+    }
 
+
+def _import_research_after_claim(
+    client: NotebookLMClient,
+    notebook_id: str,
+    task_id: str,
+) -> ResearchImportResult:
+    """Internal automatic-import callback; outer poll already holds the claim."""
+    sources = _prepare_research_import(client, notebook_id, task_id, None, False)
+    return _dispatch_research_import(client, notebook_id, task_id, sources, 300.0)
+
+
+def import_research(
+    client: NotebookLMClient,
+    notebook_id: str,
+    task_id: str,
+    source_indices: list[int] | None = None,
+    timeout: float = 300.0,
+    cited_only: bool = False,
+) -> ResearchImportResult:
+    """Import a completed task once under a durable, conservative local claim.
+
+    Manual and automatic imports share a notebook/task claim in the same local
+    storage root. Profile labels are not authenticated account IDs; therefore
+    a profile switch cannot authorize a second import of the same task.
+    Repeated calls, different source subsets, unknown outcomes, unavailable
+    storage, and environment-only auth cannot blindly retry a provider write.
+    One installation cannot deduplicate independent remote installations.
+    """
+    # All read-only preconditions precede claim creation. A valid task may
+    # change between this read and the send; no fallback task is ever selected.
+    sources = _prepare_research_import(client, notebook_id, task_id, source_indices, cited_only)
+    first_result: list[ResearchImportResult] = []
+
+    def _send_claimed() -> None:
+        first_result.append(
+            _dispatch_research_import(client, notebook_id, task_id, sources, timeout)
+        )
+
+    imported, state, _error = import_once(client, notebook_id, task_id, _send_claimed)
+    if imported is True and first_result:
+        return first_result[0]
+    if state == "confirmed":
+        raise ConflictError(
+            "Research import was already confirmed; no new provider write attempted.",
+            user_message=(
+                "Research sources were previously imported for this task. "
+                "Check notebook sources; repeated imports are blocked."
+            ),
+            category="conflict",
+            retryable=False,
+            debug_code="import_already_confirmed",
+        )
+    if state == "unconfirmed":
+        raise ServiceError(
+            "Research import result is unconfirmed; automatic replay is blocked.",
+            user_message=(
+                "The research import outcome is unknown. Check existing notebook "
+                "sources and reconcile before attempting any other import."
+            ),
+            category="unknown_outcome",
+            retryable=False,
+            debug_code="import_unconfirmed",
+        )
     raise ServiceError(
-        "Source import returned no data",
-        user_message="Failed to import sources — no confirmation from API.",
+        "Durable research import claim unavailable; no provider write attempted.",
+        user_message=(
+            "The local durable import guard is unavailable. "
+            "No import was attempted; restore safe storage before retrying."
+        ),
+        category="guard_unavailable",
+        retryable=False,
+        debug_code="import_guard_unavailable",
     )

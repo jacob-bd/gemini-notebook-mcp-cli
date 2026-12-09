@@ -762,8 +762,10 @@ class TestImportResearch:
             "sources": [{"title": "A"}],
         }
         mock_client.import_research_sources.side_effect = RuntimeError("fail")
-        with pytest.raises(ServiceError, match="Failed to import"):
+        with pytest.raises(ServiceError, match="unconfirmed") as error:
             import_research(mock_client, "nb-1", "task-1")
+        assert error.value.debug_code == "import_unconfirmed"
+        assert error.value.retryable is False
 
     def test_falsy_import_result_raises_service_error(self, mock_client):
         mock_client.poll_research.return_value = {
@@ -772,8 +774,10 @@ class TestImportResearch:
             "sources": [{"title": "A"}],
         }
         mock_client.import_research_sources.return_value = None
-        with pytest.raises(ServiceError, match="no data"):
+        with pytest.raises(ServiceError, match="unconfirmed") as error:
             import_research(mock_client, "nb-1", "task-1")
+        assert error.value.debug_code == "import_unconfirmed"
+        assert error.value.retryable is False
 
     def test_import_passes_custom_timeout(self, mock_client):
         """Verify that a custom timeout is forwarded to the client."""

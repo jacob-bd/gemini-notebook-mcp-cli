@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-08
+
+### Added
+
+- Studio **Comic** support: create, monitor and download comics as PDF. MCP: `studio_create(artifact_type="comic")` with `comic_style` (default, watercolor, kawaii, fantasy), `comic_length` (one_page, medium, long), `orientation` (landscape, portrait), `language`, `focus_prompt` (max 5000 characters) and `source_ids`. CLI: `nlm comic create`, `nlm create comic`, `nlm download comic`. Status reports `comic_url`, `comic_page_count`, the steering prompt and the creation time. Google rolls Comic out per account.
+- Comic **revise**: change, add, delete or reorder individual pages, as the web app does. MCP: `studio_revise` with `slide_instructions` (page changes), `add_pages`, `delete_pages` and `page_order`. CLI: `nlm comic revise <notebook-id> <comic-id>` with `--page`, `--add`, `--delete` and `--order`. A revision creates a new comic and leaves the original unchanged.
+- The bundled skill documents the comic options, the create/poll/download/revise workflow, the limits and advice on writing comic and page-revision prompts.
+
+### Fixed
+
+- Chat transcripts, exports and turn counts follow the server's continuation token, so long conversations are no longer cut off at the first page, and repeated pages cannot produce duplicate turns. Thanks to **@nomadic-frame** ([#434](https://github.com/jacob-bd/gemini-notebook-mcp-cli/issues/434)).
+- `nlm chats export` prints to stdout verbatim: brackets and emoji codes are kept, lines are not wrapped and JSON output stays valid. Thanks to **@nomadic-frame** ([#436](https://github.com/jacob-bd/gemini-notebook-mcp-cli/issues/436)).
+- Documentation points to the correct profile cookie files. Thanks to **@icestone0128** ([#433](https://github.com/jacob-bd/gemini-notebook-mcp-cli/issues/433)).
+- One artifact with an unexpected payload no longer breaks studio status or `download all` for the rest of the notebook.
+- `download_artifact(wait=True)` now waits for slide decks, infographics and videos that are still generating, instead of failing at once. A failed comic generation stops immediately with a clear message.
+- Flashcard sets generated with Google's new card format download as readable text again (JSON and Markdown), including flashcards inside interactive reports, instead of printing the raw data structure.
+- Deleting a studio artifact no longer reports success when the delete failed.
+- The status table styles `queued` artifacts.
+
+### Changed
+
+- `nlm download all` and `download_all_artifacts` include comics, which can be tens of megabytes each.
+- `batch` and `pipeline` refuse comic creation; use `studio_create` with confirmation.
+- The MCP `studio_revise` tool now checks the artifact type and rejects anything other than a slide deck or comic.
+- GitHub Actions now uses `astral-sh/setup-uv` 10.4.2 and `softprops/action-gh-release` 3.0.5. ([#437](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/437), [#438](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/438))
+
 ## [0.16.10] - 2026-11-30
 
 ### Fixed

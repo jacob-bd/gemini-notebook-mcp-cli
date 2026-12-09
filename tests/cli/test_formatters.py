@@ -164,3 +164,19 @@ def test_json_formatter_format_artifacts_without_full_keeps_minimal_shape(capsys
             "visual_style_prompt": None,
         }
     ]
+
+
+def test_table_formatter_renders_queued_status():
+    from rich.console import Console
+
+    from notebooklm_tools.cli.formatters import TableFormatter
+
+    formatter = TableFormatter()
+    formatter.console = Console(record=True, width=200)
+    formatter.format_artifacts(
+        [{"artifact_id": "c-1", "title": "Comic", "type": "comic", "status": "queued"}]
+    )
+
+    output = formatter.console.export_text()
+    assert "queued" in output
+    assert "●" in output

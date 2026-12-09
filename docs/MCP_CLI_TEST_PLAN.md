@@ -772,6 +772,28 @@ Create an infographic for notebook [notebook_id]:
 
 ---
 
+### Test 5.6b - Create Comic
+**Tool:** `studio_create`
+**CLI:** `nlm comic create [notebook_id] --style watercolor --length medium --orientation portrait --confirm`
+
+**Prompt:**
+```
+Create a comic for notebook [notebook_id]:
+- artifact_type: comic
+- comic_style: watercolor
+- comic_length: medium
+- orientation: portrait
+- confirm: True
+```
+
+**Expected:** Comic generation started. Generation takes about 2-15 minutes. Poll `studio_status` until the comic is `completed` and `comic_url` is set.
+A second call with `orientation=square` must fail with a validation error (comics support landscape and portrait only).
+Comics are rolled out per Google account; if the account does not have Comic yet, the error includes a rollout hint.
+
+**Visual Styles Available:** default, watercolor, kawaii, fantasy. **Lengths:** one_page, medium, long.
+
+---
+
 ### Test 5.7 - Create Slide Deck
 **Tool:** `studio_create`
 **CLI:** `nlm slides create [notebook_id] --format detailed_deck --length short --confirm`
@@ -880,6 +902,22 @@ Revise the slide deck artifact [artifact_id] in notebook [notebook_id]:
 - Original artifact unchanged
 - **Verify:** Run `studio_status` — new deck appears with "(2)" suffix in title.
 
+### Test 5.13 - Revise Comic
+**Tool:** `studio_revise`
+**CLI:** `nlm comic revise <notebook_id> <artifact_id> --page '2 Make it night time' --delete 4 --confirm`
+
+**Prompt:**
+```
+Revise the comic [artifact_id] in notebook [notebook_id]:
+- slide_instructions: [{"slide": 2, "instruction": "Make it night time"}]
+- delete_pages: [4]
+- confirm: true
+```
+
+**Expected:**
+- New comic artifact with status "in_progress"; original unchanged
+- When completed, it has one page fewer and page 2 shows the change
+
 ---
 
 ## Test Group 6: Downloads (Consolidated download_artifact)
@@ -958,6 +996,24 @@ Download slide deck from notebook [notebook_id]:
 ```
 
 **Expected:** Slides downloaded as PDF.
+
+---
+
+### Test 6.5b - Download Comic
+**Tool:** `download_artifact`
+**CLI:** `nlm download comic [notebook_id] --id [comic_id] --output comic.pdf`
+
+**Prompt:**
+```
+Download the completed comic for notebook [notebook_id]:
+- artifact_type: comic
+- artifact_id: [comic_id]
+- output_path: comic.pdf
+- wait: True
+- wait_timeout: 600
+```
+
+**Expected:** The saved file starts with `%PDF`. Use `wait_timeout` of at least 1200 seconds, because comics take about 2-15 minutes to generate.
 
 ---
 
@@ -1401,6 +1457,7 @@ terminal (not an agent's shell — it refuses non-interactive sessions).
 23. Create flashcards: artifact_type=flashcards, confirm=True
 24. Create quiz: artifact_type=quiz, question_count=2, confirm=True
 25. Create infographic: artifact_type=infographic, confirm=True
+25b. Create comic: artifact_type=comic, comic_style=watercolor, orientation=portrait, confirm=True (about 2-15 minutes; download with wait_timeout=1200)
 26. Create slide deck: artifact_type=slide_deck, confirm=True
 27. Create mind map: artifact_type=mind_map, title="AI Concepts", confirm=True
 28. Download report: artifact_type=report, output_path=/tmp/report.md

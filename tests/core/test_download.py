@@ -2,15 +2,17 @@
 """Tests for DownloadMixin."""
 
 import os
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
 import pytest
 
 from notebooklm_tools.core.base import BaseClient
-from notebooklm_tools.core.download import DownloadMixin, _create_download_temp_path
+from notebooklm_tools.core.download import DownloadMixin, _create_download_temp_path, flashcard_text
 from notebooklm_tools.core.errors import (
     ArtifactDownloadError,
+    ArtifactNotReadyError,
     ArtifactParseError,
     ClientAuthenticationError,
 )
@@ -1187,3 +1189,137 @@ class TestFileViewerAuthAndRedirectGuards:
 
         with pytest.raises(ClientAuthenticationError, match="HTTP 401"):
             mixin.download_file("nb-1", str(tmp_path / "analysis.pdf"), "file-1")
+
+
+# =============================================================================
+# Comic (type 12) downloads
+# =============================================================================
+
+_COMIC_PDF_URL = "https://contribution.example/download?id=comic"
+
+
+def _comic_raw(artifact_id="c-1", status=3, pdf_url=_COMIC_PDF_URL):
+    entry = ["x"] * 39
+    entry[0] = artifact_id
+    entry[2] = 12
+    entry[4] = status
+    entry[38] = [["steer", "en", 1, None, None, None, True, 3, None], "", [], pdf_url]
+    return entry
+
+
+def _comic_mixin(artifacts):
+    mixin = DownloadMixin(cookies={"SID": "cookie"}, csrf_token="test")
+    mixin._list_raw = Mock(return_value=artifacts)
+    return mixin
+
+
+class TestDownloadComic:
+    async def test_status_2_is_not_ready(self, tmp_path):
+        mixin = _comic_mixin([_comic_raw(status=2)])
+        with pytest.raises(ArtifactNotReadyError):
+            await mixin.download_comic("nb-1", str(tmp_path / "c.pdf"))
+
+    async def test_status_1_with_artifact_id_is_not_ready(self, tmp_path):
+        mixin = _comic_mixin([_comic_raw(artifact_id="c-1", status=1)])
+        with pytest.raises(ArtifactNotReadyError):
+            await mixin.download_comic("nb-1", str(tmp_path / "c.pdf"), artifact_id="c-1")
+
+    async def test_status_4_is_terminal_generation_failure(self, tmp_path):
+        mixin = _comic_mixin([_comic_raw(status=4)])
+        with pytest.raises(ArtifactDownloadError) as exc_info:
+            await mixin.download_comic("nb-1", str(tmp_path / "c.pdf"))
+        assert exc_info.value.details == "generation failed"
+
+    async def test_status_4_with_artifact_id_is_terminal(self, tmp_path):
+        mixin = _comic_mixin([_comic_raw(artifact_id="c-9", status=4)])
+        with pytest.raises(ArtifactDownloadError) as exc_info:
+            await mixin.download_comic("nb-1", str(tmp_path / "c.pdf"), artifact_id="c-9")
+        assert exc_info.value.details == "generation failed"
+
+    async def test_completed_comic_preferred_over_failed_one(self, tmp_path):
+        mixin = _comic_mixin([_comic_raw("c-bad", status=4), _comic_raw("c-ok", status=3)])
+        mixin._download_url = AsyncMock(side_effect=_write_pdf)
+
+        await mixin.download_comic("nb-1", str(tmp_path / "c.pdf"))
+
+        assert mixin._download_url.await_args.args[0] == _COMIC_PDF_URL
+
+    async def test_missing_comic_is_not_ready(self, tmp_path):
+        mixin = _comic_mixin([])
+        with pytest.raises(ArtifactNotReadyError):
+            await mixin.download_comic("nb-1", str(tmp_path / "c.pdf"))
+
+    async def test_missing_pdf_url_is_parse_error(self, tmp_path):
+        mixin = _comic_mixin([_comic_raw(pdf_url=None)])
+        with pytest.raises(ArtifactParseError):
+            await mixin.download_comic("nb-1", str(tmp_path / "c.pdf"))
+
+    async def test_short_payload_is_parse_error(self, tmp_path):
+        raw = _comic_raw()
+        raw[38] = [["steer"]]
+        mixin = _comic_mixin([raw])
+        with pytest.raises(ArtifactParseError):
+            await mixin.download_comic("nb-1", str(tmp_path / "c.pdf"))
+
+    async def test_pdf_body_is_written(self, tmp_path):
+        mixin = _comic_mixin([_comic_raw()])
+        mixin._download_url = AsyncMock(side_effect=_write_pdf)
+        output = tmp_path / "comic.pdf"
+
+        result = await mixin.download_comic("nb-1", str(output))
+
+        assert result == str(output)
+        assert output.read_bytes().startswith(b"%PDF")
+        assert list(tmp_path.iterdir()) == [output]
+
+    async def test_non_pdf_body_is_rejected_and_no_file_written(self, tmp_path):
+        mixin = _comic_mixin([_comic_raw()])
+
+        async def html_body(url, path, progress_callback=None):
+            Path(path).write_bytes(b"<!DOCTYPE html><html>hi</html>")
+            return path
+
+        mixin._download_url = AsyncMock(side_effect=html_body)
+        output = tmp_path / "comic.pdf"
+
+        with pytest.raises(ArtifactDownloadError, match="not a PDF"):
+            await mixin.download_comic("nb-1", str(output))
+
+        assert not output.exists()
+        assert list(tmp_path.iterdir()) == []
+
+    async def test_login_redirect_propagates_and_writes_nothing(self, tmp_path):
+        mixin = _comic_mixin([_comic_raw()])
+        mixin._download_url = AsyncMock(side_effect=ClientAuthenticationError("login redirect"))
+        output = tmp_path / "comic.pdf"
+
+        with pytest.raises(ClientAuthenticationError):
+            await mixin.download_comic("nb-1", str(output))
+
+        assert list(tmp_path.iterdir()) == []
+
+
+async def _write_pdf(url, path, progress_callback=None):
+    Path(path).write_bytes(b"%PDF-1.4\n%fake\n")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("side", "expected"),
+    [
+        ("Plain text", "Plain text"),
+        ({"flashcardContentBlock": [{"type": "text", "content": "Block text"}]}, "Block text"),
+        (
+            {
+                "flashcardContentBlock": [
+                    {"type": "text", "content": "Name it"},
+                    {"type": "image", "content": "https://example.com/a.png"},
+                ]
+            },
+            "Name it\n[image: https://example.com/a.png]",
+        ),
+        (None, ""),
+    ],
+)
+def test_flashcard_text_handles_old_and_block_formats(side, expected):
+    assert flashcard_text(side) == expected

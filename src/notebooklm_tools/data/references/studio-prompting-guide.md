@@ -19,7 +19,7 @@ Research basis: Dec 2025 – Jun 2026 (Google Help, practitioner guides, communi
 Use when the request is clear enough to infer settings from context.
 
 **Triggers:**
-- User names an artifact type: "make a podcast", "create slides", "infographic"
+- User names an artifact type: "make a podcast", "create slides", "infographic", "comic"
 - User gives specifics: format, audience, topic, or style in the same message
 - User says: "just do it", "fast", "quick", "don't ask questions"
 
@@ -281,6 +281,50 @@ A ~60-second, vertical "bite-sized overview" — like Cinematic, it has no visua
 **Anti-patterns:** `presenter_slides` for handouts; revising to add new source data (regenerate instead).
 
 ---
+
+## Comic (`artifact_type=comic`)
+
+**Parameters:** `comic_style`, `comic_length`, `orientation`, `focus_prompt`
+
+- `comic_style`: `default` (no style preset), `watercolor`, `kawaii`, `fantasy`
+- `comic_length`: `one_page` (quick story beat), `medium` (default), `long`
+- `orientation`: `landscape` or `portrait`. `square` is rejected for comics.
+- Output is a PDF. Generation takes about 2-15 minutes. Poll `studio_status`, then
+  download with `download_artifact(..., wait=True, wait_timeout=1200)`.
+- Comics are rolled out per Google account. If creation fails with a rollout
+  message, tell the user this account may not have Comic yet.
+- To fix one page, use `studio_revise` instead of regenerating the comic. Say what
+  to change on that page and what must stay the same (characters, style, text).
+  In testing, "change the raincoat to red" also recolored another character's
+  coat, so name the character ("only Mara's raincoat"). An added page may not
+  match the existing characters, so describe their appearance in its instruction.
+
+### Writing the comic prompt
+
+Comic launched 2026-12-08. Google has published no comic prompting guidance, so
+the advice below comes from a few test comics plus general image-prompting
+practice. Treat it as a starting point, not a documented rule.
+
+A prompt is optional: with none, the comic follows the sources. When the user
+wants control, say these, in a few sentences:
+
+1. **Reader and goal:** "for new hires, so they remember the three escalation steps".
+2. **Lead character:** name plus two or three fixed visual traits ("Mara, yellow
+   raincoat, long braid"), which helps the character look the same across pages.
+3. **Story shape:** problem, attempt, turning point, payoff. For a concept, name
+   the question the comic answers and the takeaway on the last panel.
+4. **Tone:** warm, dry humor, suspense, no jokes.
+5. **Must-keep content:** exact terms, numbers, or a short closing line in quotes.
+6. **Text load:** "short speech bubbles, one idea per panel". Less text in the
+   image means fewer chances for lettering mistakes.
+
+Do not repeat style, length or orientation in the prompt; set the parameters.
+Match scope to length: `one_page` for a single idea, `medium` (about 5 pages in
+tests) for one story or concept, `long` (about 12 pages) for several stages.
+Narrow `source_ids` when the notebook covers unrelated topics.
+
+Tell the user to proofread bubble text and check facts against the sources
+before sharing, and not to ask for real people as characters without consent.
 
 ## Infographic (`artifact_type=infographic`)
 

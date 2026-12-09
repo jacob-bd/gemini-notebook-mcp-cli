@@ -136,7 +136,9 @@ Then use natural language: _"Create a notebook about quantum computing and gener
 | List/view/export/delete chat sessions         | `nlm chats list/get/export/delete` | `chat_list`/`chat_get`/`chat_export`/`chat_delete` |
 | Create Studio Content (Audio, Video, etc.)    | `nlm studio create`             | `studio_create`                      |
 | Interactive reports (read + embedded elements)| `nlm report get/elements/element` | `report` (action=get/elements/generate) |
+| Create comics (PDF)                           | `nlm comic create`              | `studio_create` (artifact_type=comic) |
 | Revise slide decks                            | `nlm slides revise`             | `studio_revise`                      |
+| Revise comic pages                            | `nlm comic revise`              | `studio_revise`                      |
 | Download artifacts                            | `nlm download <type>`           | `download_artifact`                  |
 | Download all artifacts (one or all notebooks) | `nlm download all`              | `download_all_artifacts`             |
 | Web/Drive research                            | `nlm research start`            | `research_start`                     |
@@ -679,6 +681,7 @@ _(All queries sent from CLI or MCP automatically persist in your Gemini Notebook
 - "Generate an infographic in landscape orientation with professional style"
 - "Build a mind map from my research sources"
 - "Create a slide deck presentation from this notebook"
+- "Make a comic in watercolor style, portrait, from these sources" (PDF; takes 2-15 minutes; rolled out per Google account)
 
 ### Smart Management
 

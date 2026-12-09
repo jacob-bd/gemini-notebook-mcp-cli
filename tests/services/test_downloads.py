@@ -6,8 +6,13 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from notebooklm_tools.core.errors import ArtifactDownloadError, ClientAuthenticationError
+from notebooklm_tools.core.errors import (
+    ArtifactDownloadError,
+    ArtifactNotReadyError,
+    ClientAuthenticationError,
+)
 from notebooklm_tools.services.downloads import (
+    STREAMING_TYPES,
     VALID_ARTIFACT_TYPES,
     VALID_OUTPUT_FORMATS,
     download_all,
@@ -1024,3 +1029,70 @@ class TestDownloadAllNotebooks:
     async def test_invalid_type_raises_before_listing(self, bulk_client, tmp_path):
         with pytest.raises(ValidationError, match="Unknown artifact type"):
             await download_all_notebooks(bulk_client, str(tmp_path), artifact_types=["podcast"])
+
+
+class TestComicDownloadService:
+    def test_comic_is_streaming_pdf_type(self):
+        assert "comic" in VALID_ARTIFACT_TYPES
+        assert "comic" in STREAMING_TYPES
+        assert get_default_extension("comic") == "pdf"
+
+    async def test_dispatches_to_download_comic(self, mock_client):
+        mock_client.download_comic = AsyncMock(return_value="/tmp/comic.pdf")
+
+        result = await download_async(
+            mock_client, "nb-1", "comic", "/tmp/comic.pdf", artifact_id="c-1"
+        )
+
+        assert result == {"artifact_type": "comic", "path": "/tmp/comic.pdf"}
+        mock_client.download_comic.assert_awaited_once()
+        assert mock_client.download_comic.await_args.args == ("nb-1", "/tmp/comic.pdf", "c-1")
+
+    async def test_wait_retries_not_ready_then_succeeds(self, mock_client, monkeypatch):
+        mock_client.download_comic = AsyncMock(
+            side_effect=[ArtifactNotReadyError("comic"), "/tmp/comic.pdf"]
+        )
+        sleep = AsyncMock()
+        monkeypatch.setattr("notebooklm_tools.services.downloads.asyncio.sleep", sleep)
+
+        result = await download_async(
+            mock_client, "nb-1", "comic", "/tmp/comic.pdf", wait=True, poll_interval=0.25
+        )
+
+        assert result["path"] == "/tmp/comic.pdf"
+        assert mock_client.download_comic.await_count == 2
+        sleep.assert_awaited_once_with(0.25)
+
+    async def test_generation_failed_is_terminal_even_with_wait(self, mock_client, monkeypatch):
+        mock_client.download_comic = AsyncMock(
+            side_effect=ArtifactDownloadError("comic", details="generation failed")
+        )
+        sleep = AsyncMock()
+        monkeypatch.setattr("notebooklm_tools.services.downloads.asyncio.sleep", sleep)
+
+        with pytest.raises(ServiceError) as exc_info:
+            await download_async(mock_client, "nb-1", "comic", "/tmp/comic.pdf", wait=True)
+
+        assert exc_info.value.debug_code != "artifact_not_ready"
+        assert "generation failed" in exc_info.value.user_message
+        assert mock_client.download_comic.await_count == 1
+        sleep.assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        ("artifact_type", "method"),
+        [
+            ("slide_deck", "download_slide_deck"),
+            ("infographic", "download_infographic"),
+            ("video", "download_video"),
+            ("comic", "download_comic"),
+        ],
+    )
+    async def test_core_not_ready_maps_to_artifact_not_ready(
+        self, mock_client, artifact_type, method
+    ):
+        setattr(mock_client, method, AsyncMock(side_effect=ArtifactNotReadyError(artifact_type)))
+
+        with pytest.raises(ServiceError) as exc_info:
+            await download_async(mock_client, "nb-1", artifact_type, "/tmp/out.bin")
+
+        assert exc_info.value.debug_code == "artifact_not_ready"

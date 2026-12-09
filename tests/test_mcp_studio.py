@@ -347,3 +347,131 @@ def test_old_report_tools_are_gone():
         "report_generate_elements",
     ):
         assert not hasattr(studio, name), name
+
+
+_COMIC_CREATE_KWARGS = {
+    "source_ids": None,
+    "audio_format": "deep_dive",
+    "audio_length": "default",
+    "video_format": "explainer",
+    "visual_style": "auto_select",
+    "video_style_prompt": "",
+    "orientation": "portrait",
+    "detail_level": "standard",
+    "infographic_style": "auto_select",
+    "slide_format": "detailed_deck",
+    "slide_length": "default",
+    "report_format": "Briefing Doc",
+    "report_template": "learning_overview",
+    "custom_prompt": "",
+    "question_count": 2,
+    "difficulty": "medium",
+    "language": "fr",
+    "focus_prompt": "time travel",
+    "description": "",
+    "comic_style": "kawaii",
+    "comic_length": "one_page",
+}
+
+
+def test_studio_create_comic_preview_shows_comic_settings():
+    with patch("notebooklm_tools.mcp.tools.studio.studio_service.create_artifact") as create:
+        result = studio.studio_create(
+            notebook_id="nb-1",
+            artifact_type="comic",
+            comic_style="watercolor",
+            comic_length="long",
+            orientation="portrait",
+            language="fr",
+            focus_prompt="time travel",
+        )
+
+    assert result["status"] == "pending_confirmation"
+    assert result["settings"] == {
+        "notebook_id": "nb-1",
+        "artifact_type": "comic",
+        "source_ids": "all sources",
+        "style": "watercolor",
+        "length": "long",
+        "orientation": "portrait",
+        "language": "fr",
+        "focus_prompt": "time travel",
+    }
+    create.assert_not_called()
+
+
+def test_studio_create_comic_confirm_passes_exact_service_kwargs(monkeypatch):
+    monkeypatch.setenv("NOTEBOOKLM_HL", "fr")
+    mock_client = MagicMock()
+
+    with (
+        patch("notebooklm_tools.mcp.tools.studio.get_client", return_value=mock_client),
+        patch(
+            "notebooklm_tools.mcp.tools.studio.notebooks_service.notebook_url",
+            return_value="https://notebook.example/nb-1",
+        ),
+        patch(
+            "notebooklm_tools.mcp.tools.studio._studio_auth_is_valid",
+            return_value=(True, None, None),
+        ),
+        patch(
+            "notebooklm_tools.mcp.tools.studio.studio_service.create_artifact",
+            return_value={"artifact_id": "c-1", "status": "queued"},
+        ) as create,
+    ):
+        result = studio.studio_create(
+            notebook_id="nb-1",
+            artifact_type="comic",
+            comic_style="kawaii",
+            comic_length="one_page",
+            orientation="portrait",
+            focus_prompt="time travel",
+            language="",
+            confirm=True,
+        )
+
+    assert result["status"] == "success"
+    assert result["artifact_status"] == "queued"
+    create.assert_called_once_with(mock_client, "nb-1", "comic", **_COMIC_CREATE_KWARGS)
+
+
+def test_studio_revise_passes_notebook_id_to_service():
+    mock_client = MagicMock()
+    instructions = [{"slide": 1, "instruction": "Tighten the title"}]
+
+    with (
+        patch("notebooklm_tools.mcp.tools.studio.get_client", return_value=mock_client),
+        patch(
+            "notebooklm_tools.mcp.tools.studio.notebooks_service.notebook_url",
+            return_value="https://notebook.example/nb-1",
+        ),
+        patch(
+            "notebooklm_tools.mcp.tools.studio.studio_service.revise_artifact",
+            return_value={"artifact_id": "art-2"},
+        ) as revise,
+    ):
+        studio.studio_revise(
+            notebook_id="nb-1",
+            artifact_id="art-1",
+            slide_instructions=instructions,
+            confirm=True,
+        )
+
+    revise.assert_called_once_with(
+        mock_client,
+        "art-1",
+        instructions,
+        notebook_id="nb-1",
+        add_pages=None,
+        delete_pages=None,
+        page_order=None,
+    )
+
+
+def test_studio_list_types_describes_comic_options():
+    result = studio.studio_status(notebook_id="nb-1", action="list_types")
+
+    comic = result["types"]["comic"]
+    assert comic["options"]["comic_style"] == ["default", "watercolor", "kawaii", "fantasy"]
+    assert comic["options"]["comic_length"] == ["one_page", "medium", "long"]
+    assert comic["options"]["orientation"] == ["landscape", "portrait"]

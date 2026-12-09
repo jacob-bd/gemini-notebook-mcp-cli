@@ -99,7 +99,7 @@ nlm status artifacts <notebook>
 | `nlm studio` | Manage artifacts (status, delete) |
 | `nlm research` | Research and discover sources (start, status, import) |
 | `nlm alias` | Manage ID shortcuts (set, get, list, delete) |
-| `nlm download` | Download artifacts (audio, video, report, mind-map, slides, infographic, data-table) |
+| `nlm download` | Download artifacts (audio, video, report, mind-map, slides, infographic, comic, data-table) |
 | `nlm audio` | Create audio overviews/podcasts (create) |
 | `nlm report` | Reports (create, get, elements, element create) |
 | `nlm quiz` | Create quizzes (create) |
@@ -107,6 +107,7 @@ nlm status artifacts <notebook>
 | `nlm mindmap` | Create mind maps (create) |
 | `nlm slides` | Create and revise slide decks (create, revise) |
 | `nlm infographic` | Create infographics (create) |
+| `nlm comic` | Create and revise comics as PDF (create, revise) |
 | `nlm video` | Create video overviews (create) |
 | `nlm data-table` | Create data tables (create) |
 | `nlm share` | Manage notebook sharing (status, public, private, invite) |
@@ -122,7 +123,7 @@ nlm status artifacts <notebook>
 
 | Command | Description |
 |---------|-------------|
-| `nlm create` | Create resources (notebook, audio, video, report, infographic, slides, quiz, flashcards, data-table, mindmap) |
+| `nlm create` | Create resources (notebook, audio, video, report, infographic, comic, slides, quiz, flashcards, data-table, mindmap) |
 | `nlm list` | List resources (notebooks, sources, artifacts, aliases, stale-sources) |
 | `nlm get` | Get details (notebook, source, config, alias) |
 | `nlm delete` | Delete resources (notebook, source, artifact, alias) |
@@ -489,6 +490,14 @@ nlm slides revise <artifact-id> --slide '1 Fix title' --slide '3 Remove image' -
 # Creates a NEW slide deck with revisions applied. Original is not modified.
 ```
 
+#### Revise Comic
+
+```bash
+nlm comic revise <notebook-id> <comic-id> --page '2 Make it night time' --confirm
+nlm comic revise <notebook-id> <comic-id> --add '0 A cover page' --delete 4 --order 2,1,3 --confirm
+# Page numbers start at 1. Creates a NEW comic. Original is not modified.
+```
+
 #### Infographic
 
 **Noun-First:**
@@ -503,6 +512,23 @@ nlm infographic create <notebook-id> --orientation portrait --detail detailed --
 ```bash
 nlm create infographic <notebook-id> --confirm
 nlm create infographic <notebook-id> --orientation portrait --detail detailed --confirm
+```
+
+#### Comic
+
+**Noun-First:**
+```bash
+nlm comic create <notebook-id> --confirm
+nlm comic create <notebook-id> --style watercolor --length long --orientation portrait --confirm
+# Styles: default, watercolor, kawaii, fantasy (default: default)
+# Lengths: one_page, medium, long (default: medium)
+# Orientations: landscape, portrait (default: landscape; square is not supported)
+# Takes 2-15 minutes; rolled out per Google account. Download with wait once ready.
+```
+
+**Verb-First:**
+```bash
+nlm create comic <notebook-id> --style watercolor --confirm
 ```
 
 #### Video
@@ -577,6 +603,7 @@ nlm download mind-map <notebook-id>                            # Download mind m
 nlm download slide-deck <notebook-id>                          # Download slides (PDF)
 nlm download slide-deck <notebook-id> --format pptx            # Download slides (PPTX)
 nlm download infographic <notebook-id>                         # Download infographic
+nlm download comic <notebook-id>                               # Download comic (PDF)
 nlm download data-table <notebook-id>                          # Download data table
 nlm download file <notebook-id> --id <artifact-id>             # Generic Studio file export
 ```
@@ -594,6 +621,7 @@ nlm download file <notebook-id> --id <artifact-id>             # Generic Studio 
 - Mind Map: `.txt` (node structure)
 - Slide Deck: `.txt` (slide content)
 - Infographic: `.png` (visual)
+- Comic: `.pdf` (wait until generation completes, 2-15 minutes)
 - Data Table: `.csv` (tabular data)
 
 #### Interactive Artifact Downloads (Quiz, Flashcards)
@@ -1033,6 +1061,7 @@ nlm create flashcards <notebook-id> --confirm
 nlm create mindmap <notebook-id> --confirm
 nlm create slides <notebook-id> --confirm
 nlm create infographic <notebook-id> --confirm
+nlm create comic <notebook-id> --confirm
 
 # Check all statuses
 nlm status artifacts <notebook-id> --full
@@ -1045,6 +1074,7 @@ nlm download mind-map <notebook-id> --id <mindmap-id>
 nlm download slide-deck <notebook-id> --id <slides-id>             # PDF (default)
 nlm download slide-deck <notebook-id> --id <slides-id> --format pptx  # PPTX
 nlm download infographic <notebook-id> --id <infographic-id>
+nlm download comic <notebook-id> --id <comic-id>                     # PDF
 ```
 
 ---

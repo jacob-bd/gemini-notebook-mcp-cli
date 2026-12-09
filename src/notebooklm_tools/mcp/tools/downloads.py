@@ -23,7 +23,7 @@ def download_artifact(
 
     Unified download tool replacing 9 separate download tools.
     Supports all artifact types: audio, video, report, mind_map, slide_deck,
-    infographic, data_table, file, quiz, flashcards.
+    infographic, data_table, file, quiz, flashcards, comic.
 
     Args:
         notebook_id: Notebook UUID
@@ -39,6 +39,8 @@ def download_artifact(
             - file: Generic Studio file export
             - quiz: Quiz (json|markdown|html)
             - flashcards: Flashcards (json|markdown|html)
+            - comic: Comic (PDF). Comics take 2-15 minutes to generate, so use
+              wait=True with wait_timeout>=1200 right after creating one.
         output_path: Where to save the file, relative to the download
             directory (e.g. "podcast.m4a" or "My Notebook/report.md").
             Downloads are confined to that directory; a path outside it is

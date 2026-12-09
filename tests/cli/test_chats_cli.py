@@ -68,12 +68,7 @@ class TestChatsCLI:
 
     @patch("notebooklm_tools.services.chats.export_chat_session")
     def test_chats_export_stdout_is_verbatim_markdown(self, mock_export_chat):
-        content = (
-            "- [x] done\n"
-            "[my list]\n"
-            "Status: :warning: check\n"
-            + "word " * 30
-        ).rstrip()
+        content = ("- [x] done\n[my list]\nStatus: :warning: check\n" + "word " * 30).rstrip()
         mock_export_chat.return_value = {
             "status": "success",
             "notebook_id": "nb-123",
@@ -91,9 +86,7 @@ class TestChatsCLI:
     @patch("notebooklm_tools.services.chats.export_chat_session")
     def test_chats_export_json_stdout_parses(self, mock_export_chat):
         payload = {
-            "turns": [
-                {"turn": 1, "query": "[1] pick one", "answer": ":warning: " + "x" * 120}
-            ]
+            "turns": [{"turn": 1, "query": "[1] pick one", "answer": ":warning: " + "x" * 120}]
         }
         mock_export_chat.return_value = {
             "status": "success",

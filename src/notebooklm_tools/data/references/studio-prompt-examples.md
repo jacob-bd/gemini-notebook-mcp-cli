@@ -109,6 +109,48 @@ One row per [entity]. N/A if not in sources.
 
 ---
 
+## Comic Prompts
+
+Revising a finished comic (only when the user asks for changes):
+```
+studio_revise(notebook_id="<id>", artifact_id="<comic-id>", confirm=True,
+  slide_instructions=[{"slide": 2, "instruction": "Change only [CHARACTER]'s coat to red. Keep other characters, text and layout the same."}],
+  add_pages=[{"after": 0, "instruction": "Cover titled [TITLE], showing [CHARACTER: hair, clothes] in the same art style."}])
+```
+
+Optional; see "Writing the comic prompt" in the prompting guide. Replace the brackets.
+
+### Fast track
+```
+For [reader]. Tell [topic] as a short story with a clear problem and payoff.
+Use only uploaded sources.
+```
+```python
+studio_create(notebook_id="<id>", artifact_type="comic", focus_prompt="...", confirm=True)
+```
+
+### Explain a concept (medium)
+```
+For curious beginners. Answer one question: [how/why X]. Lead: [name], [two visual traits],
+who gets it wrong first and works it out. One idea per panel, short bubbles.
+Last panel states the takeaway: "[one line]". Use only uploaded sources.
+```
+
+### Process or onboarding (medium, portrait for phones)
+```
+For new [role]. Follow [name], [two visual traits], through [process] on their first day.
+Show these steps in order: [step 1], [step 2], [step 3]. Keep these terms exactly: [terms].
+Friendly, practical, no sarcasm. Use only uploaded sources.
+```
+
+### Story retelling (long)
+```
+Retell [events] as an adventure. Lead: [name], [two visual traits]. Open on the problem,
+build through [turning points], end on [payoff]. Mostly visual, little text.
+```
+
+---
+
 ## Guided Templates (Full Prompts)
 
 Use for high-stakes deliverables, vague requests, or when user asks to see the prompt. **Cinematic is always guided.**

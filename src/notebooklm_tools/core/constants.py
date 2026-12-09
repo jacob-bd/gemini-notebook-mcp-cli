@@ -275,6 +275,9 @@ STUDIO_TYPE_SLIDE_DECK = 8
 STUDIO_TYPE_DATA_TABLE = 9
 STUDIO_TYPE_DATA_TABLE_XLSX = 10
 STUDIO_TYPE_INTERACTIVE_REPORT = 11  # Interactive report (embeds studio elements)
+STUDIO_TYPE_COMIC = 12  # Comic (PDF output; UI icon auto_stories)
+# Type allowlist the web app sends in the comic revise config block.
+COMIC_REVISE_TYPES = [1, 25, 4, 8, 10, 14, 2, 3, 6]
 
 STUDIO_TYPES = CodeMapper(
     {
@@ -286,6 +289,7 @@ STUDIO_TYPES = CodeMapper(
         "slide_deck": STUDIO_TYPE_SLIDE_DECK,
         "data_table": STUDIO_TYPE_DATA_TABLE,
         "data_table_xlsx": STUDIO_TYPE_DATA_TABLE_XLSX,
+        "comic": STUDIO_TYPE_COMIC,
     }
 )
 
@@ -441,6 +445,39 @@ SLIDE_DECK_LENGTHS = CodeMapper(
         "default": SLIDE_DECK_LENGTH_DEFAULT,
     }
 )
+
+# =============================================================================
+# Comic (STUDIO_TYPE_COMIC = 12)
+# =============================================================================
+# Style codes as shown in the UI dropdown (Default, Watercolor, Kawaii, Fantasy).
+COMIC_STYLE_WATERCOLOR = 1
+COMIC_STYLE_KAWAII = 2
+COMIC_STYLE_FANTASY = 3
+COMIC_STYLE_DEFAULT = 6
+
+COMIC_STYLES = CodeMapper(
+    {
+        "default": COMIC_STYLE_DEFAULT,
+        "watercolor": COMIC_STYLE_WATERCOLOR,
+        "kawaii": COMIC_STYLE_KAWAII,
+        "fantasy": COMIC_STYLE_FANTASY,
+    }
+)
+
+COMIC_LENGTH_ONE_PAGE = 1
+COMIC_LENGTH_MEDIUM = 2
+COMIC_LENGTH_LONG = 3
+
+COMIC_LENGTHS = CodeMapper(
+    {
+        "one_page": COMIC_LENGTH_ONE_PAGE,
+        "medium": COMIC_LENGTH_MEDIUM,
+        "long": COMIC_LENGTH_LONG,
+    }
+)
+
+# Orientation booleans sent in the comic options (False = landscape).
+COMIC_ORIENTATIONS: dict[str, bool] = {"landscape": False, "portrait": True}
 
 # Interactive report element settings (captured live 2026-09-24).
 # Quiz question and flashcard card "amount" buckets share one scale.

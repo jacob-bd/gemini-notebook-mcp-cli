@@ -555,7 +555,7 @@ nlm research import <notebook-id> <task-id> [OPTIONS]
 
 All generation commands share `--confirm`, `--source-ids`, and `--profile`.
 The `--language` option is available for audio, report, slides, infographic,
-video, and data-table.
+comic, video, and data-table.
 
 | Option | Short | Description |
 |--------|-------|-------------|
@@ -661,6 +661,23 @@ nlm slides revise <artifact-id> --slide "1 Make the title larger" --confirm
 `--slide` is repeatable and uses `"<1-based slide number> <instruction>"`.
 The original deck is unchanged.
 
+### nlm comic revise
+
+Change, add, delete or reorder comic pages and create a new comic.
+
+```bash
+nlm comic revise <notebook-id> <comic-id> --page "2 Make it night time" --confirm
+```
+
+| Option | Value |
+|--------|-------|
+| `--page` | `"<page> <instruction>"`, repeatable |
+| `--add` | `"<after page> <instruction>"`, `0` = at the start, repeatable |
+| `--delete` | Page numbers, e.g. `2,5` |
+| `--order` | Every kept page in its new order, e.g. `3,1,2` |
+
+Page numbers start at 1 and refer to the current comic. The original is unchanged.
+
 ### nlm infographic create
 
 Generate infographic.
@@ -675,6 +692,27 @@ nlm infographic create <notebook-id> [OPTIONS]
 | `--detail` | `concise`, `standard`, `detailed` | `standard` |
 | `--style` | `auto_select`, `sketch_note`, `professional`, `bento_grid`, `editorial`, `instructional`, `bricks`, `clay`, `anime`, `kawaii`, `scientific` | `auto_select` |
 | `--focus` | Focus text/topic | |
+
+### nlm comic create
+
+Generate a comic (PDF). Generation takes about 2-15 minutes. Comics are rolled
+out per Google account; if the account does not have Comic yet, the error says so.
+
+```bash
+nlm comic create <notebook-id> [OPTIONS]
+```
+
+| Option | Values | Default |
+|--------|--------|---------|
+| `--style` | `default`, `watercolor`, `kawaii`, `fantasy` | `default` |
+| `--length` | `one_page`, `medium`, `long` | `medium` |
+| `--orientation`, `-o` | `landscape`, `portrait` (`square` is rejected) | `landscape` |
+| `--language` | BCP-47 code | `NOTEBOOKLM_HL` or `en` |
+| `--focus` | Focus text/topic (no `-f` short flag) | |
+| `--source-ids`, `-s` | Comma-separated source IDs | all sources |
+
+Download the PDF with `nlm download comic <notebook-id> --id <comic-id>` after
+`nlm studio status` shows it completed.
 
 ### nlm video create
 
@@ -761,7 +799,7 @@ nlm download <type> <notebook-id> [OPTIONS]
 ```
 
 **Available types:** `audio`, `video`, `report`, `mind-map`, `slide-deck`,
-`infographic`, `quiz`, `flashcards`, `data-table`, `file`
+`infographic`, `comic` (PDF; wait 2-15 minutes after creation), `quiz`, `flashcards`, `data-table`, `file`
 
 | Option | Description |
 |--------|-------------|

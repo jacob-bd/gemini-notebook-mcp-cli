@@ -38,6 +38,27 @@ def _create_download_temp_path(output_file: Path) -> Path:
     return temp_path
 
 
+def flashcard_text(side: Any) -> str:
+    """Plain text of one flashcard side.
+
+    Older decks store a string. Decks generated since December 2026 store
+    ``{"flashcardContentBlock": [{"type": "text", "content": "..."}, ...]}``.
+    Non-text blocks are kept as ``[type: content]`` so nothing is dropped silently.
+    """
+    if isinstance(side, str):
+        return side
+    blocks = side.get("flashcardContentBlock") if isinstance(side, dict) else None
+    if not isinstance(blocks, list):
+        return "" if side is None else json.dumps(side, ensure_ascii=False)
+    parts = []
+    for block in blocks:
+        kind, content = block.get("type"), block.get("content")
+        if not isinstance(content, str):
+            content = json.dumps(content, ensure_ascii=False)
+        parts.append(content if kind == "text" else f"[{kind}: {content}]")
+    return "\n".join(parts)
+
+
 class DownloadMixin(BaseClient):
     """Mixin for artifact download operations.
 
@@ -709,6 +730,84 @@ class DownloadMixin(BaseClient):
 
         except (IndexError, TypeError, AttributeError) as e:
             raise ArtifactParseError("slide_deck", details=str(e)) from e
+
+    async def download_comic(
+        self,
+        notebook_id: str,
+        output_path: str,
+        artifact_id: str | None = None,
+        progress_callback: Callable[[int, int], None] | None = None,
+    ) -> str:
+        """Download a Comic to a PDF file.
+
+        Only a completed comic (status 3) is downloadable. Status 1/2 means
+        still generating (retried by the service wait loop); status 4 is a
+        terminal generation failure. The PDF URL is at ``[38][3]``.
+
+        Args:
+            notebook_id: The notebook ID.
+            output_path: Path to save the PDF file.
+            artifact_id: Specific artifact ID, or uses first completed comic.
+            progress_callback: Optional callback(bytes_downloaded, total_bytes).
+
+        Returns:
+            The output path.
+
+        Raises:
+            ArtifactNotReadyError: Comic is missing or still generating.
+            ArtifactDownloadError: Generation failed, or the body is not a PDF.
+            ArtifactParseError: The PDF URL is missing from the payload.
+        """
+        artifacts = self._list_raw(notebook_id)
+        comics = [
+            a
+            for a in artifacts
+            if isinstance(a, list) and len(a) > 5 and a[2] == self.STUDIO_TYPE_COMIC
+        ]
+
+        if artifact_id:
+            target = next((a for a in comics if a[0] == artifact_id), None)
+            if target is None:
+                raise ArtifactNotReadyError("comic", artifact_id)
+            if target[4] == 4:
+                raise ArtifactDownloadError("comic", details="generation failed")
+            if target[4] != 3:
+                raise ArtifactNotReadyError("comic", artifact_id)
+        else:
+            completed = [a for a in comics if a[4] == 3]
+            if completed:
+                target = completed[0]
+            elif any(a[4] == 4 for a in comics):
+                raise ArtifactDownloadError("comic", details="generation failed")
+            else:
+                raise ArtifactNotReadyError("comic")
+
+        try:
+            payload = target[38] if len(target) > 38 else None
+            url = payload[3] if isinstance(payload, list) and len(payload) > 3 else None
+        except (IndexError, TypeError, AttributeError) as e:
+            raise ArtifactParseError("comic", details=str(e)) from e
+        if not isinstance(url, str) or not url.startswith("http"):
+            raise ArtifactParseError("comic", details="No PDF URL found in metadata")
+
+        # Stage the transfer next to the destination so a non-PDF body (for
+        # example a login page) never lands at output_path.
+        output_file = Path(output_path)
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+        staged = output_file.with_name(f".{output_file.name}.{uuid.uuid4().hex}.part")
+        try:
+            await self._download_url(url, str(staged), progress_callback)
+            with open(staged, "rb") as f:
+                magic = f.read(4)
+            if magic != b"%PDF":
+                raise ArtifactDownloadError(
+                    "comic", details=f"downloaded content is not a PDF (starts with {magic!r})"
+                )
+            os.replace(staged, output_file)
+        finally:
+            staged.unlink(missing_ok=True)
+
+        return str(output_file)
 
     # =========================================================================
     # Text Artifact Downloads (Report, Mind Map, Data Table)
@@ -1519,8 +1618,8 @@ class DownloadMixin(BaseClient):
         lines = [f"# {title}", ""]
 
         for i, card in enumerate(cards, 1):
-            front = card.get("f", "")
-            back = card.get("b", "")
+            front = flashcard_text(card.get("f", ""))
+            back = flashcard_text(card.get("b", ""))
 
             lines.append(f"## Card {i}")
             lines.append("")
@@ -1570,7 +1669,10 @@ class DownloadMixin(BaseClient):
             return self._format_flashcards_markdown(title, cards)
 
         # Normalize JSON format: {"f": "...", "b": "..."} -> {"front": "...", "back": "..."}
-        normalized = [{"front": c.get("f", ""), "back": c.get("b", "")} for c in cards]
+        normalized = [
+            {"front": flashcard_text(c.get("f", "")), "back": flashcard_text(c.get("b", ""))}
+            for c in cards
+        ]
         return json.dumps({"title": title, "cards": normalized}, indent=2, ensure_ascii=False)
 
     async def _download_interactive_artifact(

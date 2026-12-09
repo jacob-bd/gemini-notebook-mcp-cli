@@ -5,13 +5,27 @@ import contextlib
 from typing import Any, Protocol, cast
 
 from . import constants
-from .base import BaseClient
+from .base import BaseClient, logger
 from .errors import KickoffOutcomeUnknownError
 from .utils import is_mind_map_json, parse_timestamp
 
 
 class _SourceLookupProtocol(Protocol):
     def get_notebook_sources_with_types(self, notebook_id: str) -> list[dict[str, Any]]: ...
+
+
+# Studio type code -> artifact type name used in status output.
+_STUDIO_TYPE_NAMES: dict[int, str] = {
+    constants.STUDIO_TYPE_AUDIO: "audio",
+    constants.STUDIO_TYPE_REPORT: "report",
+    constants.STUDIO_TYPE_VIDEO: "video",
+    constants.STUDIO_TYPE_FLASHCARDS: "flashcards",  # Quiz also uses type 4, detected via is_quiz
+    constants.STUDIO_TYPE_INFOGRAPHIC: "infographic",
+    constants.STUDIO_TYPE_SLIDE_DECK: "slide_deck",
+    constants.STUDIO_TYPE_DATA_TABLE: "data_table",
+    constants.STUDIO_TYPE_INTERACTIVE_REPORT: "interactive_report",
+    constants.STUDIO_TYPE_COMIC: "comic",
+}
 
 
 class StudioMixin(BaseClient):
@@ -209,11 +223,13 @@ class StudioMixin(BaseClient):
             self.STUDIO_TYPE_INFOGRAPHIC,
             self.STUDIO_TYPE_AUDIO,
             self.STUDIO_TYPE_VIDEO,
+            self.STUDIO_TYPE_COMIC,
         ):
             # Interactive reports and their embedded elements report code 2
             # (queued/generating) before flipping to 3 (completed). Verified
-            # live for the report and every element kind. Audio with media
-            # URLs at code 2 is handled above as completed.
+            # live for the report and every element kind, and for comics
+            # (2-15 min generation). Audio with media URLs at code 2 is handled
+            # above as completed.
             return "queued"
 
         return "unknown"
@@ -370,6 +386,283 @@ class StudioMixin(BaseClient):
 
         return None
 
+    def _parse_studio_artifact(self, artifact_data: list[Any]) -> dict[str, Any]:
+        """Parse one raw studio artifact payload into the status dict."""
+        artifact_id = artifact_data[0]
+        title = artifact_data[1] if len(artifact_data) > 1 else ""
+        type_code = artifact_data[2] if len(artifact_data) > 2 else None
+        audio_url = None
+        video_url = None
+        duration_seconds = None
+
+        # Audio artifacts have URLs at position 6
+        if type_code == self.STUDIO_TYPE_AUDIO and len(artifact_data) > 6:
+            audio_options = artifact_data[6]
+            if isinstance(audio_options, list) and len(audio_options) > 3:
+                audio_url = self._extract_audio_media_url(artifact_data)
+                # Duration is often at position 9
+                if len(audio_options) > 9 and isinstance(audio_options[9], list):
+                    duration_seconds = audio_options[9][0] if audio_options[9] else None
+
+        # Video artifacts have URLs at position 8
+        if type_code == self.STUDIO_TYPE_VIDEO and len(artifact_data) > 8:
+            video_options = artifact_data[8]
+            if isinstance(video_options, list) and len(video_options) > 3:
+                video_url = video_options[3] if isinstance(video_options[3], str) else None
+
+        # Infographic artifacts have image URL at position 14
+        infographic_url = None
+        if type_code == self.STUDIO_TYPE_INFOGRAPHIC and len(artifact_data) > 14:
+            infographic_options = artifact_data[14]
+            if isinstance(infographic_options, list) and len(infographic_options) > 2:
+                # URL is at [2][0][1][0] - image_data[0][1][0]
+                image_data = infographic_options[2]
+                if isinstance(image_data, list) and len(image_data) > 0:
+                    first_image = image_data[0]
+                    if isinstance(first_image, list) and len(first_image) > 1:
+                        image_details = first_image[1]
+                        if isinstance(image_details, list) and len(image_details) > 0:
+                            url = image_details[0]
+                            if isinstance(url, str) and url.startswith("http"):
+                                infographic_url = url
+
+        # Slide deck artifacts have download URL at position 16
+        slide_deck_url = None
+        if type_code == self.STUDIO_TYPE_SLIDE_DECK and len(artifact_data) > 16:
+            slide_deck_options = artifact_data[16]
+            if isinstance(slide_deck_options, list) and len(slide_deck_options) > 0:
+                # URL is typically at position 0 in the options
+                if isinstance(slide_deck_options[0], str) and slide_deck_options[0].startswith(
+                    "http"
+                ):
+                    slide_deck_url = slide_deck_options[0]
+                # Or may be nested deeper
+                elif len(slide_deck_options) > 3 and isinstance(slide_deck_options[3], str):
+                    slide_deck_url = slide_deck_options[3]
+
+        # Comics (type 12) keep their options at [38]:
+        # [comic_options, title, pages, pdf_url]. Pages are a list at
+        # [38][2]; the PDF URL is at [38][3]. Every level is guarded.
+        comic_url = None
+        comic_page_count = None
+        if type_code == self.STUDIO_TYPE_COMIC and len(artifact_data) > 38:
+            comic_payload = artifact_data[38]
+            if isinstance(comic_payload, list):
+                if len(comic_payload) > 2 and isinstance(comic_payload[2], list):
+                    comic_page_count = len(comic_payload[2])
+                if (
+                    len(comic_payload) > 3
+                    and isinstance(comic_payload[3], str)
+                    and comic_payload[3].startswith("http")
+                ):
+                    comic_url = comic_payload[3]
+
+        # Type-10 file exports expose metadata at position 24. The
+        # MIME determines whether the export is an XLSX data table or
+        # another generic file format.
+        download_filename = None
+        mime_type = None
+        if type_code == self.STUDIO_TYPE_DATA_TABLE_XLSX and len(artifact_data) > 24:
+            file_metadata = artifact_data[24]
+            if isinstance(file_metadata, list):
+                if len(file_metadata) > 0 and isinstance(file_metadata[0], str):
+                    download_filename = file_metadata[0]
+                if len(file_metadata) > 1 and isinstance(file_metadata[1], str):
+                    mime_type = file_metadata[1]
+
+        # Report artifacts have content at position 7
+        report_content = None
+        if type_code == self.STUDIO_TYPE_REPORT and len(artifact_data) > 7:
+            report_options = artifact_data[7]
+            if isinstance(report_options, list) and len(report_options) > 1:
+                # Content is nested in the options
+                content_data = report_options[1] if isinstance(report_options[1], list) else None
+                if content_data and len(content_data) > 0:
+                    # Report content is typically markdown text
+                    report_content = content_data[0] if isinstance(content_data[0], str) else None
+
+        # Interactive reports (type 11) keep the prompt/language block
+        # at index 34 and, once generated, the structured document that
+        # we render back to markdown. The embedded element ids come from
+        # the document's embed blocks.
+        report_prompt = None
+        report_language = None
+        report_elements = None
+        if type_code == self.STUDIO_TYPE_INTERACTIVE_REPORT:
+            options = interactive_report_options(artifact_data)
+            report_prompt = options["prompt"]
+            report_language = options["language"]
+            if interactive_report_document(artifact_data) is not None:
+                report_content = render_interactive_report_markdown(artifact_data)
+                report_elements = extract_interactive_report_elements(artifact_data)
+
+        # Flashcard/Quiz/Mind Map artifacts share type code 4 and are
+        # distinguished by options[1][0]:
+        #   - Flashcards: 1
+        #   - Quiz: 2
+        #   - Mind Map: 4 (observed in live status payloads)
+        flashcard_count = None
+        is_quiz = False
+        is_mind_map = False
+        if type_code == self.STUDIO_TYPE_FLASHCARDS and len(artifact_data) > 9:
+            flashcard_options = artifact_data[9]
+            if isinstance(flashcard_options, list) and len(flashcard_options) > 1:
+                inner_options = flashcard_options[1]
+                if isinstance(inner_options, list) and len(inner_options) > 0:
+                    # Check subtype code: 1=flashcards, 2=quiz, 4=mind map
+                    format_code = inner_options[0]
+                    if format_code == 2:
+                        is_quiz = True
+                    elif format_code == 4:
+                        is_mind_map = True
+                # Count only genuine flashcard/quiz options. Mind-map
+                # metadata occupies the same position but is not cards.
+                if not is_mind_map:
+                    cards_data = (
+                        flashcard_options[1] if isinstance(flashcard_options[1], list) else None
+                    )
+                    if cards_data:
+                        flashcard_count = len(cards_data) if isinstance(cards_data, list) else None
+
+        # Extract created_at timestamp
+        # Position varies by type but often at position 10, 15, or similar
+        created_at = None
+        # Try common timestamp positions. Comics keep creation time at [15];
+        # their [10] is the completion time.
+        for ts_pos in [15, 10, 17] if type_code == self.STUDIO_TYPE_COMIC else [10, 15, 17]:
+            if len(artifact_data) > ts_pos:
+                ts_candidate = artifact_data[ts_pos]
+                if isinstance(ts_candidate, list) and len(ts_candidate) >= 2:  # noqa: SIM102
+                    # Check if it looks like a timestamp [seconds, nanos]
+                    if isinstance(ts_candidate[0], (int, float)) and ts_candidate[0] > 1700000000:
+                        created_at = parse_timestamp(ts_candidate)
+                        break
+
+        if is_mind_map:
+            artifact_type = "mind_map"
+        elif is_quiz:
+            artifact_type = "quiz"
+        elif type_code == self.STUDIO_TYPE_DATA_TABLE_XLSX:
+            artifact_type = (
+                "data_table_xlsx"
+                if mime_type == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                else "file"
+            )
+        else:
+            artifact_type = _STUDIO_TYPE_NAMES.get(cast(int, type_code), "unknown")
+        status = self._normalize_studio_status(artifact_data)
+
+        # Extract custom_instructions (focus prompt) if present
+        # Different artifact types store prompts at different indices:
+        # - Audio: artifact_data[6][1][0]
+        # - Video: artifact_data[8][2][2] (focus), artifact_data[8][2][6] (style prompt)
+        # - Slides: artifact_data[16][0][0]
+        # - Quiz/Flashcards: artifact_data[9][1][1]
+        custom_instructions = None
+        visual_style_prompt = None
+        source_ids = self._extract_artifact_source_ids(artifact_data, type_code)
+
+        if type_code == self.STUDIO_TYPE_AUDIO and len(artifact_data) > 6:
+            options_data = artifact_data[6]
+            if isinstance(options_data, list) and len(options_data) > 1:
+                inner = options_data[1]
+                if isinstance(inner, list) and len(inner) > 0:  # noqa: SIM102
+                    if isinstance(inner[0], str) and inner[0]:
+                        custom_instructions = inner[0]
+
+        elif type_code == self.STUDIO_TYPE_VIDEO and len(artifact_data) > 8:
+            options_data = artifact_data[8]
+            if isinstance(options_data, list) and len(options_data) > 2:
+                inner = options_data[2]
+                if isinstance(inner, list):
+                    if len(inner) > 2 and isinstance(inner[2], str) and inner[2]:
+                        custom_instructions = inner[2]
+                    if len(inner) > 6 and isinstance(inner[6], str) and inner[6]:
+                        visual_style_prompt = inner[6]
+
+        elif type_code == self.STUDIO_TYPE_SLIDE_DECK and len(artifact_data) > 16:
+            options_data = artifact_data[16]
+            if isinstance(options_data, list) and len(options_data) > 0:
+                inner = options_data[0]
+                if isinstance(inner, list) and len(inner) > 0:  # noqa: SIM102
+                    if isinstance(inner[0], str) and inner[0]:
+                        custom_instructions = inner[0]
+
+        elif type_code == self.STUDIO_TYPE_FLASHCARDS and len(artifact_data) > 9:
+            # Quiz and Flashcards both use type 4, stored at position 9
+            # Format: ['', [format_code, None, 'prompt_text', 'lang', ...]]
+            options_data = artifact_data[9]
+            if isinstance(options_data, list) and len(options_data) > 1:
+                inner = options_data[1]
+                if isinstance(inner, list) and len(inner) > 2:  # noqa: SIM102
+                    if isinstance(inner[2], str) and inner[2]:
+                        custom_instructions = inner[2].strip()  # Strip whitespace/newlines
+
+        elif type_code == self.STUDIO_TYPE_COMIC and len(artifact_data) > 38:
+            # Comic steering prompt: artifact_data[38][0][0]
+            payload = artifact_data[38]
+            if isinstance(payload, list) and payload and isinstance(payload[0], list):
+                options = payload[0]
+                if options and isinstance(options[0], str) and options[0].strip():
+                    custom_instructions = options[0].strip()
+
+        return {
+            "artifact_id": artifact_id,
+            "title": title,
+            "type": artifact_type,
+            "status": status,
+            "created_at": created_at,
+            "custom_instructions": custom_instructions,
+            "source_ids": source_ids,
+            "visual_style_prompt": visual_style_prompt,
+            "audio_url": audio_url,
+            "video_url": video_url,
+            "infographic_url": infographic_url,
+            "slide_deck_url": slide_deck_url,
+            "comic_url": comic_url,
+            "comic_page_count": comic_page_count,
+            "download_filename": download_filename,
+            "mime_type": mime_type,
+            "report_content": report_content,
+            "report_prompt": report_prompt,
+            "report_language": report_language,
+            "report_elements": report_elements,
+            "flashcard_count": flashcard_count,
+            "duration_seconds": duration_seconds,
+        }
+
+    @staticmethod
+    def _minimal_studio_artifact(artifact_data: list[Any]) -> dict[str, Any]:
+        """Placeholder entry for an artifact whose payload could not be parsed."""
+        title = artifact_data[1] if len(artifact_data) > 1 else ""
+        type_code = artifact_data[2] if len(artifact_data) > 2 else None
+        return {
+            "artifact_id": artifact_data[0],
+            "title": title if isinstance(title, str) else "",
+            "type": _STUDIO_TYPE_NAMES.get(type_code, "unknown")
+            if isinstance(type_code, int)
+            else "unknown",
+            "status": "unknown",
+            "created_at": None,
+            "custom_instructions": None,
+            "source_ids": [],
+            "visual_style_prompt": None,
+            "audio_url": None,
+            "video_url": None,
+            "infographic_url": None,
+            "slide_deck_url": None,
+            "comic_url": None,
+            "comic_page_count": None,
+            "download_filename": None,
+            "mime_type": None,
+            "report_content": None,
+            "report_prompt": None,
+            "report_language": None,
+            "report_elements": None,
+            "flashcard_count": None,
+            "duration_seconds": None,
+        }
+
     def poll_studio_status(self, notebook_id: str) -> list[dict[str, Any]]:
         """Poll for studio content (audio/video overviews) status."""
         # Poll params: [[2], notebook_id, 'NOT artifact.status = "ARTIFACT_STATUS_SUGGESTED"']
@@ -385,245 +678,12 @@ class StudioMixin(BaseClient):
                 if not isinstance(artifact_data, list) or len(artifact_data) < 5:
                     continue
 
-                artifact_id = artifact_data[0]
-                title = artifact_data[1] if len(artifact_data) > 1 else ""
-                type_code = artifact_data[2] if len(artifact_data) > 2 else None
-                audio_url = None
-                video_url = None
-                duration_seconds = None
-
-                # Audio artifacts have URLs at position 6
-                if type_code == self.STUDIO_TYPE_AUDIO and len(artifact_data) > 6:
-                    audio_options = artifact_data[6]
-                    if isinstance(audio_options, list) and len(audio_options) > 3:
-                        audio_url = self._extract_audio_media_url(artifact_data)
-                        # Duration is often at position 9
-                        if len(audio_options) > 9 and isinstance(audio_options[9], list):
-                            duration_seconds = audio_options[9][0] if audio_options[9] else None
-
-                # Video artifacts have URLs at position 8
-                if type_code == self.STUDIO_TYPE_VIDEO and len(artifact_data) > 8:
-                    video_options = artifact_data[8]
-                    if isinstance(video_options, list) and len(video_options) > 3:
-                        video_url = video_options[3] if isinstance(video_options[3], str) else None
-
-                # Infographic artifacts have image URL at position 14
-                infographic_url = None
-                if type_code == self.STUDIO_TYPE_INFOGRAPHIC and len(artifact_data) > 14:
-                    infographic_options = artifact_data[14]
-                    if isinstance(infographic_options, list) and len(infographic_options) > 2:
-                        # URL is at [2][0][1][0] - image_data[0][1][0]
-                        image_data = infographic_options[2]
-                        if isinstance(image_data, list) and len(image_data) > 0:
-                            first_image = image_data[0]
-                            if isinstance(first_image, list) and len(first_image) > 1:
-                                image_details = first_image[1]
-                                if isinstance(image_details, list) and len(image_details) > 0:
-                                    url = image_details[0]
-                                    if isinstance(url, str) and url.startswith("http"):
-                                        infographic_url = url
-
-                # Slide deck artifacts have download URL at position 16
-                slide_deck_url = None
-                if type_code == self.STUDIO_TYPE_SLIDE_DECK and len(artifact_data) > 16:
-                    slide_deck_options = artifact_data[16]
-                    if isinstance(slide_deck_options, list) and len(slide_deck_options) > 0:
-                        # URL is typically at position 0 in the options
-                        if isinstance(slide_deck_options[0], str) and slide_deck_options[
-                            0
-                        ].startswith("http"):
-                            slide_deck_url = slide_deck_options[0]
-                        # Or may be nested deeper
-                        elif len(slide_deck_options) > 3 and isinstance(slide_deck_options[3], str):
-                            slide_deck_url = slide_deck_options[3]
-
-                # Type-10 file exports expose metadata at position 24. The
-                # MIME determines whether the export is an XLSX data table or
-                # another generic file format.
-                download_filename = None
-                mime_type = None
-                if type_code == self.STUDIO_TYPE_DATA_TABLE_XLSX and len(artifact_data) > 24:
-                    file_metadata = artifact_data[24]
-                    if isinstance(file_metadata, list):
-                        if len(file_metadata) > 0 and isinstance(file_metadata[0], str):
-                            download_filename = file_metadata[0]
-                        if len(file_metadata) > 1 and isinstance(file_metadata[1], str):
-                            mime_type = file_metadata[1]
-
-                # Report artifacts have content at position 7
-                report_content = None
-                if type_code == self.STUDIO_TYPE_REPORT and len(artifact_data) > 7:
-                    report_options = artifact_data[7]
-                    if isinstance(report_options, list) and len(report_options) > 1:
-                        # Content is nested in the options
-                        content_data = (
-                            report_options[1] if isinstance(report_options[1], list) else None
-                        )
-                        if content_data and len(content_data) > 0:
-                            # Report content is typically markdown text
-                            report_content = (
-                                content_data[0] if isinstance(content_data[0], str) else None
-                            )
-
-                # Interactive reports (type 11) keep the prompt/language block
-                # at index 34 and, once generated, the structured document that
-                # we render back to markdown. The embedded element ids come from
-                # the document's embed blocks.
-                report_prompt = None
-                report_language = None
-                report_elements = None
-                if type_code == self.STUDIO_TYPE_INTERACTIVE_REPORT:
-                    options = interactive_report_options(artifact_data)
-                    report_prompt = options["prompt"]
-                    report_language = options["language"]
-                    if interactive_report_document(artifact_data) is not None:
-                        report_content = render_interactive_report_markdown(artifact_data)
-                        report_elements = extract_interactive_report_elements(artifact_data)
-
-                # Flashcard/Quiz/Mind Map artifacts share type code 4 and are
-                # distinguished by options[1][0]:
-                #   - Flashcards: 1
-                #   - Quiz: 2
-                #   - Mind Map: 4 (observed in live status payloads)
-                flashcard_count = None
-                is_quiz = False
-                is_mind_map = False
-                if type_code == self.STUDIO_TYPE_FLASHCARDS and len(artifact_data) > 9:
-                    flashcard_options = artifact_data[9]
-                    if isinstance(flashcard_options, list) and len(flashcard_options) > 1:
-                        inner_options = flashcard_options[1]
-                        if isinstance(inner_options, list) and len(inner_options) > 0:
-                            # Check subtype code: 1=flashcards, 2=quiz, 4=mind map
-                            format_code = inner_options[0]
-                            if format_code == 2:
-                                is_quiz = True
-                            elif format_code == 4:
-                                is_mind_map = True
-                        # Count only genuine flashcard/quiz options. Mind-map
-                        # metadata occupies the same position but is not cards.
-                        if not is_mind_map:
-                            cards_data = (
-                                flashcard_options[1]
-                                if isinstance(flashcard_options[1], list)
-                                else None
-                            )
-                            if cards_data:
-                                flashcard_count = (
-                                    len(cards_data) if isinstance(cards_data, list) else None
-                                )
-
-                # Extract created_at timestamp
-                # Position varies by type but often at position 10, 15, or similar
-                created_at = None
-                # Try common timestamp positions
-                for ts_pos in [10, 15, 17]:
-                    if len(artifact_data) > ts_pos:
-                        ts_candidate = artifact_data[ts_pos]
-                        if isinstance(ts_candidate, list) and len(ts_candidate) >= 2:  # noqa: SIM102
-                            # Check if it looks like a timestamp [seconds, nanos]
-                            if (
-                                isinstance(ts_candidate[0], (int, float))
-                                and ts_candidate[0] > 1700000000
-                            ):
-                                created_at = parse_timestamp(ts_candidate)
-                                break
-
-                # Map type codes to type names
-                type_map = {
-                    self.STUDIO_TYPE_AUDIO: "audio",
-                    self.STUDIO_TYPE_REPORT: "report",
-                    self.STUDIO_TYPE_VIDEO: "video",
-                    self.STUDIO_TYPE_FLASHCARDS: "flashcards",  # Quiz also uses type 4, but detected via is_quiz
-                    self.STUDIO_TYPE_INFOGRAPHIC: "infographic",
-                    self.STUDIO_TYPE_SLIDE_DECK: "slide_deck",
-                    self.STUDIO_TYPE_DATA_TABLE: "data_table",
-                    self.STUDIO_TYPE_INTERACTIVE_REPORT: "interactive_report",
-                }
-                if is_mind_map:
-                    artifact_type = "mind_map"
-                elif is_quiz:
-                    artifact_type = "quiz"
-                elif type_code == self.STUDIO_TYPE_DATA_TABLE_XLSX:
-                    artifact_type = (
-                        "data_table_xlsx"
-                        if mime_type
-                        == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                        else "file"
-                    )
-                else:
-                    artifact_type = type_map.get(cast(int, type_code), "unknown")
-                status = self._normalize_studio_status(artifact_data)
-
-                # Extract custom_instructions (focus prompt) if present
-                # Different artifact types store prompts at different indices:
-                # - Audio: artifact_data[6][1][0]
-                # - Video: artifact_data[8][2][2] (focus), artifact_data[8][2][6] (style prompt)
-                # - Slides: artifact_data[16][0][0]
-                # - Quiz/Flashcards: artifact_data[9][1][1]
-                custom_instructions = None
-                visual_style_prompt = None
-                source_ids = self._extract_artifact_source_ids(artifact_data, type_code)
-
-                if type_code == self.STUDIO_TYPE_AUDIO and len(artifact_data) > 6:
-                    options_data = artifact_data[6]
-                    if isinstance(options_data, list) and len(options_data) > 1:
-                        inner = options_data[1]
-                        if isinstance(inner, list) and len(inner) > 0:  # noqa: SIM102
-                            if isinstance(inner[0], str) and inner[0]:
-                                custom_instructions = inner[0]
-
-                elif type_code == self.STUDIO_TYPE_VIDEO and len(artifact_data) > 8:
-                    options_data = artifact_data[8]
-                    if isinstance(options_data, list) and len(options_data) > 2:
-                        inner = options_data[2]
-                        if isinstance(inner, list):
-                            if len(inner) > 2 and isinstance(inner[2], str) and inner[2]:
-                                custom_instructions = inner[2]
-                            if len(inner) > 6 and isinstance(inner[6], str) and inner[6]:
-                                visual_style_prompt = inner[6]
-
-                elif type_code == self.STUDIO_TYPE_SLIDE_DECK and len(artifact_data) > 16:
-                    options_data = artifact_data[16]
-                    if isinstance(options_data, list) and len(options_data) > 0:
-                        inner = options_data[0]
-                        if isinstance(inner, list) and len(inner) > 0:  # noqa: SIM102
-                            if isinstance(inner[0], str) and inner[0]:
-                                custom_instructions = inner[0]
-
-                elif type_code == self.STUDIO_TYPE_FLASHCARDS and len(artifact_data) > 9:
-                    # Quiz and Flashcards both use type 4, stored at position 9
-                    # Format: ['', [format_code, None, 'prompt_text', 'lang', ...]]
-                    options_data = artifact_data[9]
-                    if isinstance(options_data, list) and len(options_data) > 1:
-                        inner = options_data[1]
-                        if isinstance(inner, list) and len(inner) > 2:  # noqa: SIM102
-                            if isinstance(inner[2], str) and inner[2]:
-                                custom_instructions = inner[2].strip()  # Strip whitespace/newlines
-
-                artifacts.append(
-                    {
-                        "artifact_id": artifact_id,
-                        "title": title,
-                        "type": artifact_type,
-                        "status": status,
-                        "created_at": created_at,
-                        "custom_instructions": custom_instructions,
-                        "source_ids": source_ids,
-                        "visual_style_prompt": visual_style_prompt,
-                        "audio_url": audio_url,
-                        "video_url": video_url,
-                        "infographic_url": infographic_url,
-                        "slide_deck_url": slide_deck_url,
-                        "download_filename": download_filename,
-                        "mime_type": mime_type,
-                        "report_content": report_content,
-                        "report_prompt": report_prompt,
-                        "report_language": report_language,
-                        "report_elements": report_elements,
-                        "flashcard_count": flashcard_count,
-                        "duration_seconds": duration_seconds,
-                    }
-                )
+                try:
+                    artifacts.append(self._parse_studio_artifact(artifact_data))
+                except (IndexError, TypeError, AttributeError, ValueError) as e:
+                    # One malformed artifact must not break status for its siblings.
+                    logger.debug("Could not parse studio artifact: %s", e, exc_info=True)
+                    artifacts.append(self._minimal_studio_artifact(artifact_data))
 
         return artifacts
 
@@ -653,12 +713,22 @@ class StudioMixin(BaseClient):
             # Continue to fallback if standard delete fails
             pass
 
-        # 2. Fallback: Try Mind Map deletion if we have a notebook ID
-        # Mind maps require a different RPC (AH0mwd) and payload structure
-        if notebook_id:
+        # 2. Fallback: Mind maps require a different RPC (AH0mwd) and payload.
+        # delete_mind_map() reports success unconditionally, so only take the
+        # fallback when the id is really a mind map in this notebook.
+        if notebook_id and self._is_mind_map(notebook_id, artifact_id):
             return self.delete_mind_map(notebook_id, artifact_id)
 
         return False
+
+    def _is_mind_map(self, notebook_id: str, artifact_id: str) -> bool:
+        """Return True when artifact_id is a Mind Map listed in the notebook."""
+        try:
+            return any(
+                mm.get("mind_map_id") == artifact_id for mm in self.list_mind_maps(notebook_id)
+            )
+        except Exception:
+            return False
 
     def delete_mind_map(self, notebook_id: str, mind_map_id: str) -> bool:
         """Delete a Mind Map artifact using the observed two-step RPC sequence.
@@ -758,6 +828,53 @@ class StudioMixin(BaseClient):
                     "status": self._normalize_studio_status(artifact_data),
                 }
 
+        return None
+
+    def revise_comic(
+        self,
+        artifact_id: str,
+        page_edits: list[tuple[int, str]],
+        new_pages: list[str],
+        page_order: list[int] | None,
+    ) -> dict[str, Any] | None:
+        """Revise a comic (``KmcKPe``). Creates a NEW comic artifact.
+
+        Wire format captured from the web app on 2026-12-08:
+        ``[config, artifact_id, [edits, new_pages, order]]`` where
+          - ``edits``: ``[[0-based original page, instruction], ...]``
+          - ``new_pages``: ``[[instruction], ...]``
+          - ``order``: final page sequence of 0-based original page numbers,
+            with ``-1`` for each new page (taken from ``new_pages`` in turn).
+            Omitted pages are deleted; ``None`` when pages are not added,
+            deleted or moved.
+        Unused slots are ``None`` and trailing ``None`` slots are dropped.
+        """
+        changes: list[Any] = [
+            [[idx, text] for idx, text in page_edits] or None,
+            [[text] for text in new_pages] or None,
+            page_order,
+        ]
+        while changes and changes[-1] is None:
+            changes.pop()
+
+        config = [
+            2,
+            None,
+            None,
+            [1] + [None] * 9 + [[1]],
+            [list(constants.COMIC_REVISE_TYPES)],
+        ]
+        result = self._call_rpc(self.RPC_REVISE_SLIDE_DECK, [config, artifact_id, changes])
+
+        if result and isinstance(result, list):
+            artifact_data = result[0]
+            if isinstance(artifact_data, list) and artifact_data:
+                return {
+                    "artifact_id": artifact_data[0],
+                    "title": artifact_data[1] if len(artifact_data) > 1 else None,
+                    "original_artifact_id": artifact_id,
+                    "status": self._normalize_studio_status(artifact_data),
+                }
         return None
 
     def create_infographic(
@@ -903,6 +1020,83 @@ class StudioMixin(BaseClient):
                 "status": self._normalize_studio_status(artifact_data),
                 "format": constants.SLIDE_DECK_FORMATS.get_name(format_code),
                 "length": constants.SLIDE_DECK_LENGTHS.get_name(length_code),
+                "language": language,
+            }
+
+        return None
+
+    def create_comic(
+        self,
+        notebook_id: str,
+        source_ids: list[str] | None = None,
+        *,
+        comic_style_code: int = constants.COMIC_STYLE_DEFAULT,
+        comic_length_code: int = constants.COMIC_LENGTH_MEDIUM,
+        portrait: bool = False,
+        language: str,
+        focus_prompt: str = "",
+    ) -> dict[str, Any] | None:
+        """Create a Comic from notebook sources.
+
+        Payload (``R7cb6c``, ``params = [[2], notebook_id, content]``), with
+        ``content`` of length 39:
+          - ``content[2]``: type code 12 (comic)
+          - ``content[3]``: sources as ``[[[id]], [[id]], ...]``
+          - ``content[38]``: ``[comic_options, ""]`` (title is always empty)
+
+        ``comic_options`` slots (the only place these positions are defined):
+          0 steering prompt (None when empty), 1 language code, 2 style code,
+          3-5 unknown (None), 6 portrait bool, 7 length code, 8 unknown (None).
+
+        Validation (prompt length, style/length/orientation names) belongs to
+        the service layer; this method only builds the payload.
+        """
+        if source_ids is None:
+            source_ids = self._get_all_source_ids(notebook_id)
+
+        if not source_ids:
+            raise ValueError(
+                f"No sources found in notebook {notebook_id}. Add sources before creating studio content."
+            )
+
+        sources_nested = [[[sid]] for sid in source_ids]
+        comic_options = [
+            focus_prompt or None,
+            language,
+            comic_style_code,
+            None,
+            None,
+            None,
+            portrait,
+            comic_length_code,
+            None,
+        ]
+
+        content: list[Any] = [None] * 39
+        content[2] = self.STUDIO_TYPE_COMIC
+        content[3] = sources_nested
+        content[38] = [comic_options, ""]
+
+        params = [[2], notebook_id, content]
+
+        result = self._call_rpc(self.RPC_CREATE_STUDIO, params, f"/notebook/{notebook_id}")
+
+        if result and isinstance(result, list) and len(result) > 0:
+            artifact_data = result[0]
+            artifact_id = (
+                artifact_data[0]
+                if isinstance(artifact_data, list) and len(artifact_data) > 0
+                else None
+            )
+
+            return {
+                "artifact_id": artifact_id,
+                "notebook_id": notebook_id,
+                "type": "comic",
+                "status": self._normalize_studio_status(artifact_data),
+                "style": constants.COMIC_STYLES.get_name(comic_style_code),
+                "length": constants.COMIC_LENGTHS.get_name(comic_length_code),
+                "orientation": "portrait" if portrait else "landscape",
                 "language": language,
             }
 
@@ -1951,6 +2145,7 @@ def classify_artifact_kind(artifact_data: Any) -> str:
         constants.STUDIO_TYPE_SLIDE_DECK: "slide_deck",
         constants.STUDIO_TYPE_DATA_TABLE: "data_table",
         constants.STUDIO_TYPE_INTERACTIVE_REPORT: "interactive_report",
+        constants.STUDIO_TYPE_COMIC: "comic",
     }.get(type_code, "unknown")
 
 

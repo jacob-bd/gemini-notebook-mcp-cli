@@ -27,6 +27,7 @@ from notebooklm_tools.cli.commands.config import (
 from notebooklm_tools.cli.commands.download import (
     download_all_cmd,
     download_audio,
+    download_comic,
     download_data_table,
     download_infographic,
     download_mind_map,
@@ -80,6 +81,7 @@ from notebooklm_tools.cli.commands.source import (
 )
 from notebooklm_tools.cli.commands.studio import (
     create_audio,
+    create_comic,
     create_data_table,
     create_flashcards,
     create_infographic,
@@ -251,6 +253,40 @@ def create_infographic_verb(
         orientation=orientation or "landscape",
         detail=detail or "standard",
         style=style or "auto_select",
+        language=language or "",
+        focus=focus or "",
+        source_ids=source_ids,
+        confirm=confirm,
+        json_output=json_output,
+        profile=profile,
+    )
+
+
+@create_app.command("comic")
+def create_comic_verb(
+    notebook: str = typer.Argument(..., help="Notebook ID or alias"),
+    style: str | None = typer.Option(
+        None, "--style", help="Visual style: default, watercolor, kawaii, fantasy"
+    ),
+    length: str | None = typer.Option(None, "--length", help="Length: one_page, medium, long"),
+    orientation: str | None = typer.Option(
+        None, "--orientation", "-o", help="Orientation: landscape, portrait"
+    ),
+    language: str | None = typer.Option(None, "--language", help="BCP-47 language code"),
+    focus: str | None = typer.Option(None, "--focus", help="Optional focus topic"),
+    source_ids: str | None = typer.Option(
+        None, "--source-ids", "-s", help="Comma-separated source IDs"
+    ),
+    confirm: bool = typer.Option(False, "--confirm", "-y", help="Skip confirmation prompt"),
+    json_output: bool = typer.Option(False, "--json", "-j", help="Output as JSON"),
+    profile: str | None = typer.Option(None, "--profile", "-p", help="Profile to use"),
+) -> None:
+    """Create a comic (PDF; takes 2-15 minutes to generate)."""
+    create_comic(
+        notebook_id=notebook,
+        style=style or "default",
+        length=length or "medium",
+        orientation=orientation or "landscape",
         language=language or "",
         focus=focus or "",
         source_ids=source_ids,
@@ -1115,6 +1151,19 @@ def download_infographic_verb(
 ) -> None:
     """Download infographic."""
     download_infographic(
+        notebook_id=notebook, output=output, artifact_id=artifact_id, no_progress=no_progress
+    )
+
+
+@download_app.command("comic")
+def download_comic_verb(
+    notebook: str = typer.Argument(..., help="Notebook ID or alias"),
+    output: str | None = typer.Option(None, "--output", "-o", help="Output filename"),
+    artifact_id: str | None = typer.Option(None, "--id", help="Specific artifact ID"),
+    no_progress: bool = typer.Option(False, "--no-progress", help="Disable download progress bar"),
+) -> None:
+    """Download comic (PDF)."""
+    download_comic(
         notebook_id=notebook, output=output, artifact_id=artifact_id, no_progress=no_progress
     )
 

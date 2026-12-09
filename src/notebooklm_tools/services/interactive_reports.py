@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from notebooklm_tools.core import constants
+from notebooklm_tools.core.download import flashcard_text
 from notebooklm_tools.core.errors import (
     ClientAuthenticationError,
     KickoffOutcomeUnknownError,
@@ -269,7 +270,7 @@ def get_element_content(
     if kind == "flashcards":
         return {
             "cards": [
-                {"front": c.get("f", ""), "back": c.get("b", "")}
+                {"front": flashcard_text(c.get("f", "")), "back": flashcard_text(c.get("b", ""))}
                 for c in data.get("flashcards", [])
             ]
         }

@@ -287,6 +287,40 @@ class NotebookLMClient(
             )
         )
 
+    def download_comic(  # type: ignore[override]
+        self,
+        notebook_id: str,
+        output_path: str,
+        artifact_id: str | None = None,
+        progress_callback: Callable[[int, int], None] | None = None,
+    ) -> str:
+        """Download comic (PDF) via synchronous compatibility wrapper."""
+        return asyncio.run(
+            DownloadMixin.download_comic(
+                self,
+                notebook_id,
+                output_path,
+                artifact_id,
+                progress_callback=progress_callback,
+            )
+        )
+
+    async def download_comic_async(
+        self,
+        notebook_id: str,
+        output_path: str,
+        artifact_id: str | None = None,
+        progress_callback: Callable[[int, int], None] | None = None,
+    ) -> str:
+        """Download comic asynchronously for service/CLI callers."""
+        return await DownloadMixin.download_comic(
+            self,
+            notebook_id,
+            output_path,
+            artifact_id,
+            progress_callback=progress_callback,
+        )
+
     async def download_slide_deck_async(
         self,
         notebook_id: str,

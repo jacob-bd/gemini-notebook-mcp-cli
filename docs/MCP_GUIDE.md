@@ -130,7 +130,7 @@ transport failure.
 | `studio_create` | **Unified** - Create any artifact type |
 | `studio_status` | Check generation progress |
 | `studio_delete` | Delete artifact (requires `confirm=True`) |
-| `studio_revise` | Revise slides in existing deck (requires `confirm=True`) |
+| `studio_revise` | Revise slides in a deck, or change/add/delete/reorder comic pages; creates a new artifact (requires `confirm=True`) |
 | `report` | **Unified** - Interactive report elements: `action=get` (markdown + elements), `elements` (list; optional `wait_for`, `include_content`), `generate` (validate a plan; runs with `confirm=True`) |
 
 **`studio_create` artifact types:**
@@ -143,6 +143,21 @@ transport failure.
 - `slide_deck` - Presentation slides
 - `infographic` - Visual infographic
 - `data_table` - Structured data table
+- `comic` - Comic (PDF). Options: `comic_style` (default, watercolor, kawaii, fantasy), `comic_length` (one_page, medium, long), `orientation` (landscape, portrait), `language`, `focus_prompt`. Generation takes about 2-15 minutes, and comics are rolled out per Google account.
+
+```python
+# Preview first (confirm=False), then create after the user approves
+studio_create(notebook_id, artifact_type="comic", comic_style="watercolor",
+              comic_length="medium", orientation="portrait")
+studio_create(notebook_id, artifact_type="comic", comic_style="watercolor",
+              comic_length="medium", orientation="portrait", confirm=True)
+# Poll studio_status until the comic is "completed" (comic_url and comic_page_count
+# appear in the status output), then download it:
+download_artifact(notebook_id, "comic", "my-comic.pdf", wait=True, wait_timeout=1200)
+```
+
+Comics take 2-15 minutes, so use `wait=True` with `wait_timeout>=1200` right
+after creating one. The default 180 s budget is too short.
 
 **Interactive reports (type 11):** create with
 `studio_create(artifact_type="report", report_format="Interactive", report_template="learning_overview", custom_prompt="...", confirm=True)`.
@@ -191,7 +206,7 @@ Omit `steering_prompt` to use the element card's description (same as a plain
 | `download_all_artifacts` | Download every completed artifact of a notebook — or every notebook with `all_notebooks=True` — into per-notebook folders |
 
 **`download_artifact` types:**
-`audio`, `video`, `report`, `mind_map`, `slide_deck`, `infographic`, `data_table`, `data_table_xlsx`, `quiz`, `flashcards`
+`audio`, `video`, `report`, `mind_map`, `slide_deck`, `infographic`, `comic` (PDF), `data_table`, `data_table_xlsx`, `quiz`, `flashcards`
 
 ### Exports (1 tool)
 

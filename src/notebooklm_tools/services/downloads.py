@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from ..core.client import NotebookLMClient
-from ..core.errors import ArtifactDownloadError, ClientAuthenticationError
+from ..core.errors import ArtifactDownloadError, ArtifactNotReadyError, ClientAuthenticationError
 from ..utils.config import get_home_dir, get_storage_dir
 from ._compat import TypedDict
 from .errors import ServiceError, ValidationError
@@ -32,12 +32,13 @@ VALID_ARTIFACT_TYPES = (
     "file",
     "quiz",
     "flashcards",
+    "comic",
 )
 
 VALID_OUTPUT_FORMATS = ("json", "markdown", "html")
 
 # Types that support async streaming downloads with progress callbacks
-STREAMING_TYPES = ("audio", "video", "slide_deck", "infographic")
+STREAMING_TYPES = ("audio", "video", "slide_deck", "infographic", "comic")
 
 # Types that support output_format (json/markdown/html)
 INTERACTIVE_TYPES = ("quiz", "flashcards")
@@ -56,6 +57,7 @@ DEFAULT_EXTENSIONS = {
     "file": "bin",
     "quiz": "json",  # varies by format
     "flashcards": "json",  # varies by format
+    "comic": "pdf",
 }
 
 # Extension map for output formats (quiz/flashcards)
@@ -437,6 +439,13 @@ async def _download_once_async(
             hint="Run 'nlm login' to refresh credentials.",
             debug_code="auth_required",
         ) from e
+    except ArtifactNotReadyError as e:
+        raise ServiceError(
+            f"Failed to download {artifact_type}: {e}",
+            user_message=f"{artifact_type.replace('_', ' ').capitalize()} is not ready yet.",
+            hint="Retry shortly; wait=True polls automatically.",
+            debug_code="artifact_not_ready",
+        ) from e
     except ArtifactDownloadError as e:
         if "still propagating" in e.details.lower():
             raise ServiceError(
@@ -447,6 +456,16 @@ async def _download_once_async(
                 ),
                 hint="Retry later; if the 404 persists, verify artifact access.",
                 debug_code="artifact_not_ready",
+            ) from e
+        if "generation failed" in e.details.lower():
+            # Terminal: no debug_code, so wait=True stops instead of polling.
+            raise ServiceError(
+                f"Failed to download {artifact_type}: {e}",
+                user_message=(
+                    f"{artifact_type.replace('_', ' ').capitalize()} generation failed, "
+                    "so there is nothing to download."
+                ),
+                hint="Create it again; check studio status for the failed artifact.",
             ) from e
         raise ServiceError(
             f"Failed to download {artifact_type}: {e}",
@@ -1065,6 +1084,16 @@ async def _dispatch_async(
         )
         return await _resolve_download_result(
             download_infographic(
+                notebook_id,
+                output_path,
+                artifact_id,
+                progress_callback=progress_callback,
+            )
+        )
+    elif artifact_type == "comic":
+        download_comic = _get_download_method(client, "download_comic_async", "download_comic")
+        return await _resolve_download_result(
+            download_comic(
                 notebook_id,
                 output_path,
                 artifact_id,

@@ -61,6 +61,11 @@ infographic_app = typer.Typer(
     rich_markup_mode="rich",
     no_args_is_help=True,
 )
+comic_app = typer.Typer(
+    help="Create and revise comics",
+    rich_markup_mode="rich",
+    no_args_is_help=True,
+)
 video_app = typer.Typer(
     help="Create video overviews",
     rich_markup_mode="rich",
@@ -833,7 +838,8 @@ def revise_slides(
 ) -> None:
     """Revise individual slides in an existing slide deck.
 
-    Creates a NEW slide deck with revisions applied. The original is not modified.
+    Slide decks only; use 'nlm comic revise' for comics. Creates a NEW slide deck
+    with revisions applied. The original is not modified.
 
     Examples:
         nlm slides revise <artifact-id> --slide '1 Make the title larger' --confirm
@@ -890,6 +896,85 @@ def revise_slides(
         handle_error(e)
 
 
+def _parse_numbered(values: list[str] | None, flag: str) -> list[tuple[int, str]]:
+    """Parse repeated '<number> <instruction>' options."""
+    parsed: list[tuple[int, str]] = []
+    for value in values or []:
+        parts = value.strip().split(None, 1)
+        if len(parts) < 2 or not parts[0].isdigit():
+            console.print(
+                f"[red]Error:[/red] Invalid {flag} value: '{value}'. Expected: 'NUMBER instruction'"
+            )
+            raise typer.Exit(1)
+        parsed.append((int(parts[0]), parts[1]))
+    return parsed
+
+
+def _parse_page_list(value: str | None, flag: str) -> list[int]:
+    """Parse a comma-separated list of page numbers."""
+    items = [item.strip() for item in (value or "").split(",") if item.strip()]
+    if not all(item.isdigit() for item in items):
+        console.print(f"[red]Error:[/red] {flag} must be page numbers like 3,1,2.")
+        raise typer.Exit(1)
+    return [int(item) for item in items]
+
+
+@comic_app.command("revise")
+def revise_comic(
+    notebook_id: str = typer.Argument(..., help="Notebook ID"),
+    artifact_id: str = typer.Argument(..., help="Artifact ID of the comic to revise"),
+    page: list[str] | None = typer.Option(  # noqa: B008
+        None, "--page", help="Change a page: 'NUMBER instruction' (repeatable)"
+    ),
+    add: list[str] | None = typer.Option(  # noqa: B008
+        None, "--add", help="Add a page: 'AFTER instruction', 0 = at the start (repeatable)"
+    ),
+    delete: str | None = typer.Option(None, "--delete", help="Pages to delete, e.g. 4 or 2,5"),
+    order: str | None = typer.Option(
+        None, "--order", help="New order of the kept pages, e.g. 3,1,2"
+    ),
+    confirm: bool = typer.Option(False, "--confirm", "-y", help="Skip confirmation"),
+    profile: str | None = typer.Option(None, "--profile", "-p", help="Profile to use"),
+) -> None:
+    """Change, add, delete or reorder comic pages. Creates a NEW comic.
+
+    Page numbers start at 1 and refer to the comic's current pages.
+
+    Examples:
+        nlm comic revise <notebook-id> <comic-id> --page '2 Make it night time' -y
+        nlm comic revise <notebook-id> <comic-id> --delete 4 --add '2 The seal waves' -y
+    """
+    notebook_id = get_alias_manager().resolve(notebook_id)
+    artifact_id = get_alias_manager().resolve(artifact_id)
+    edits = [{"slide": n, "instruction": t} for n, t in _parse_numbered(page, "--page")]
+    added = [{"after": n, "instruction": t} for n, t in _parse_numbered(add, "--add")]
+    deleted = _parse_page_list(delete, "--delete")
+    new_order = _parse_page_list(order, "--order")
+
+    if not confirm:
+        typer.confirm("Create a revised comic? The original is not modified.", abort=True)
+
+    try:
+        with get_client(profile) as client:
+            result = studio_service.revise_comic(
+                client,
+                notebook_id,
+                artifact_id,
+                page_instructions=edits,
+                add_pages=added,
+                delete_pages=deleted,
+                page_order=new_order,
+            )
+        console.print("[green]✓[/green] Comic revision started")
+        console.print(f"  New Artifact ID: {result.get('artifact_id', 'unknown')}")
+        console.print(f"  Original: {artifact_id}")
+        console.print(f"\n[dim]Run 'nlm studio status {notebook_id}' to check progress.[/dim]")
+    except (ValidationError, ServiceError) as e:
+        handle_error(e)
+    except NLMError as e:
+        handle_error(e)
+
+
 # ========== Infographic ==========
 
 
@@ -932,6 +1017,49 @@ def create_infographic(
         orientation=orientation,
         detail_level=detail,
         infographic_style=style,
+        language=language,
+        focus_prompt=focus,
+    )
+
+
+# ========== Comic ==========
+
+
+@comic_app.command("create")
+def create_comic(
+    notebook_id: str = typer.Argument(..., help="Notebook ID"),
+    style: str = typer.Option(
+        "default", "--style", help="Visual style: default, watercolor, kawaii, fantasy"
+    ),
+    length: str = typer.Option("medium", "--length", help="Length: one_page, medium, long"),
+    orientation: str = typer.Option(
+        "landscape", "--orientation", "-o", help="Orientation: landscape, portrait"
+    ),
+    language: str = typer.Option(
+        "", "--language", help="BCP-47 language code (default: NOTEBOOKLM_HL or en)"
+    ),
+    focus: str = typer.Option("", "--focus", help="Optional focus topic"),
+    source_ids: str | None = typer.Option(
+        None, "--source-ids", "-s", help="Comma-separated source IDs"
+    ),
+    confirm: bool = typer.Option(False, "--confirm", "-y", help="Skip confirmation"),
+    json_output: bool = typer.Option(False, "--json", "-j", help="Output as JSON"),
+    profile: str | None = typer.Option(None, "--profile", "-p", help="Profile to use"),
+) -> None:
+    """Create a comic from notebook sources (PDF; takes 2-15 minutes to generate)."""
+    if not confirm:
+        typer.confirm("Create comic?", abort=True)
+
+    _run_create(
+        notebook_id,
+        "comic",
+        "comic",
+        profile=profile,
+        json_output=json_output,
+        source_ids=parse_source_ids(source_ids),
+        comic_style=style,
+        comic_length=length,
+        orientation=orientation,
         language=language,
         focus_prompt=focus,
     )

@@ -7,6 +7,7 @@ import pytest
 from typer.testing import CliRunner
 
 from notebooklm_tools.cli.commands.studio import app, report_app, slides_app, video_app
+from notebooklm_tools.cli.main import app as main_app
 from notebooklm_tools.services.errors import ServiceError
 
 
@@ -297,3 +298,193 @@ def test_elements_wait_passes_ids(runner):
     assert result.exit_code == 0, result.output
     assert lst.call_args.kwargs["wait_for"] == ["e1", "e2"]
     assert lst.call_args.kwargs["timeout"] == 60.0
+
+
+def _comic_patches(client, create_return=None):
+    alias_mgr = MagicMock()
+    alias_mgr.resolve.side_effect = lambda x: x
+    return (
+        patch("notebooklm_tools.cli.commands.studio.get_alias_manager", return_value=alias_mgr),
+        patch("notebooklm_tools.cli.commands.studio.get_client", return_value=client),
+    )
+
+
+def test_comic_create_passes_exact_service_kwargs(runner, monkeypatch):
+    monkeypatch.setenv("NOTEBOOKLM_HL", "de")
+    client = _status_client()
+    alias_patch, client_patch = _comic_patches(client)
+
+    with (
+        alias_patch,
+        client_patch,
+        patch(
+            "notebooklm_tools.cli.commands.studio.studio_service.create_artifact",
+            return_value={"artifact_id": "c-1", "status": "queued"},
+        ) as create,
+    ):
+        result = runner.invoke(
+            main_app,
+            [
+                "comic",
+                "create",
+                "nb-1",
+                "--style",
+                "fantasy",
+                "--length",
+                "long",
+                "-o",
+                "portrait",
+                "--focus",
+                "heist",
+                "-s",
+                "src-1,src-2",
+                "--confirm",
+            ],
+        )
+
+    assert result.exit_code == 0, result.output
+    create.assert_called_once_with(
+        client,
+        "nb-1",
+        "comic",
+        source_ids=["src-1", "src-2"],
+        comic_style="fantasy",
+        comic_length="long",
+        orientation="portrait",
+        language="de",
+        focus_prompt="heist",
+    )
+
+
+def test_comic_create_defaults(runner, monkeypatch):
+    monkeypatch.delenv("NOTEBOOKLM_HL", raising=False)
+    client = _status_client()
+    alias_patch, client_patch = _comic_patches(client)
+
+    with (
+        alias_patch,
+        client_patch,
+        patch(
+            "notebooklm_tools.cli.commands.studio.studio_service.create_artifact",
+            return_value={"artifact_id": "c-1", "status": "queued"},
+        ) as create,
+    ):
+        result = runner.invoke(main_app, ["comic", "create", "nb-1", "--confirm"])
+
+    assert result.exit_code == 0, result.output
+    create.assert_called_once_with(
+        client,
+        "nb-1",
+        "comic",
+        source_ids=None,
+        comic_style="default",
+        comic_length="medium",
+        orientation="landscape",
+        language="en",
+        focus_prompt="",
+    )
+
+
+def test_comic_create_rejects_square_orientation(runner):
+    client = _status_client()
+    alias_patch, client_patch = _comic_patches(client)
+
+    with alias_patch, client_patch:
+        result = runner.invoke(main_app, ["comic", "create", "nb-1", "-o", "square", "--confirm"])
+
+    assert result.exit_code == 1
+    assert "square" in result.output
+    assert "landscape, portrait" in result.output
+
+
+def test_comic_create_has_no_short_focus_flag(runner):
+    result = runner.invoke(main_app, ["comic", "create", "nb-1", "-f", "heist", "--confirm"])
+
+    assert result.exit_code == 2
+    assert "No such option: -f" in result.output
+
+
+def test_create_comic_verb_delegates_to_studio_create(runner):
+    from notebooklm_tools.cli.commands.verbs import create_app
+
+    with patch("notebooklm_tools.cli.commands.verbs.create_comic") as create_comic:
+        result = runner.invoke(
+            create_app,
+            ["comic", "nb-1", "--style", "kawaii", "--length", "one_page", "--confirm"],
+        )
+
+    assert result.exit_code == 0, result.output
+    create_comic.assert_called_once_with(
+        notebook_id="nb-1",
+        style="kawaii",
+        length="one_page",
+        orientation="landscape",
+        language="",
+        focus="",
+        source_ids=None,
+        confirm=True,
+        json_output=False,
+        profile=None,
+    )
+
+
+def test_download_comic_verb_delegates_to_download_comic(runner):
+    from notebooklm_tools.cli.commands.verbs import download_app
+
+    with patch("notebooklm_tools.cli.commands.verbs.download_comic") as download_comic:
+        result = runner.invoke(download_app, ["comic", "nb-1", "--id", "c-1", "--no-progress"])
+
+    assert result.exit_code == 0, result.output
+    download_comic.assert_called_once_with(
+        notebook_id="nb-1", output=None, artifact_id="c-1", no_progress=True
+    )
+
+
+def test_download_comic_uses_pdf_default_filename(runner):
+    from notebooklm_tools.cli.commands.download import app as download_cli
+
+    with patch("notebooklm_tools.cli.commands.download._streaming_download") as streaming:
+        result = runner.invoke(download_cli, ["comic", "nb-1", "--no-progress"])
+
+    assert result.exit_code == 0, result.output
+    streaming.assert_called_once_with(
+        "nb-1", "comic", None, None, True, "comic.pdf", "Downloading comic"
+    )
+
+
+def test_comic_revise_passes_page_changes(runner):
+    client = MagicMock()
+    alias_patch, client_patch = _comic_patches(client)
+
+    with (
+        alias_patch,
+        client_patch,
+        patch(
+            "notebooklm_tools.cli.commands.studio.studio_service.revise_comic",
+            return_value={"artifact_id": "c-2"},
+        ) as revise,
+    ):
+        result = runner.invoke(
+            main_app,
+            ["comic", "revise", "nb-1", "c-1", "--page", "2 night", "--add", "0 cover",
+             "--delete", "4", "--order", "2,1,3,5", "--confirm"],
+        )  # fmt: skip
+
+    assert result.exit_code == 0, result.output
+    assert revise.call_args.args[1:] == ("nb-1", "c-1")
+    assert revise.call_args.kwargs == {
+        "page_instructions": [{"slide": 2, "instruction": "night"}],
+        "add_pages": [{"after": 0, "instruction": "cover"}],
+        "delete_pages": [4],
+        "page_order": [2, 1, 3, 5],
+    }
+
+
+@pytest.mark.parametrize("option", [["--page", "night"], ["--delete", "two"]])
+def test_comic_revise_rejects_malformed_options(runner, option):
+    alias_patch, client_patch = _comic_patches(MagicMock())
+
+    with alias_patch, client_patch:
+        result = runner.invoke(main_app, ["comic", "revise", "nb-1", "c-1", *option, "-y"])
+
+    assert result.exit_code == 1

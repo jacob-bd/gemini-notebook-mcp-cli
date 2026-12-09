@@ -40,7 +40,9 @@ MAPPING = {
     "config show": CLI_ONLY,
     "configure chat": "chat_configure",
     "content source": "source_get_content",
+    "comic create": STUDIO,
     "create audio": STUDIO,
+    "create comic": STUDIO,
     "create data-table": STUDIO,
     "create flashcards": STUDIO,
     "create infographic": STUDIO,
@@ -64,6 +66,7 @@ MAPPING = {
         f"download {t}": "download_artifact"
         for t in (
             "audio",
+            "comic",
             "data-table",
             "file",
             "flashcards",
@@ -149,6 +152,7 @@ MAPPING = {
     },
     "slides create": STUDIO,
     "slides revise": "studio_revise",
+    "comic revise": "studio_revise",
     "source add": "source_add",
     "source content": "source_get_content",
     "source delete": "source_delete",

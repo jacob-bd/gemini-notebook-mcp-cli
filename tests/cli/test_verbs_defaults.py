@@ -61,6 +61,19 @@ class TestInfographicVerbDefaults:
         assert "auto_select" in constants.INFOGRAPHIC_STYLES.names
 
 
+class TestComicVerbDefaults:
+    """Verify create_comic_verb fallback defaults are valid."""
+
+    def test_style_default_is_valid(self):
+        assert "default" in constants.COMIC_STYLES.names
+
+    def test_length_default_is_valid(self):
+        assert "medium" in constants.COMIC_LENGTHS.names
+
+    def test_orientation_default_is_valid(self):
+        assert "landscape" in constants.COMIC_ORIENTATIONS
+
+
 class TestFlashcardsVerbDefaults:
     """Verify create_flashcards_verb fallback defaults are valid."""
 
@@ -84,6 +97,8 @@ class TestAllVerbDefaultsConsistency:
             ("standard", constants.INFOGRAPHIC_DETAILS),
             ("auto_select", constants.INFOGRAPHIC_STYLES),
             ("medium", constants.FLASHCARD_DIFFICULTIES),
+            ("default", constants.COMIC_STYLES),
+            ("medium", constants.COMIC_LENGTHS),
         ],
     )
     def test_default_resolves_to_valid_code(self, name, mapper):

@@ -23,6 +23,18 @@ logger = logging.getLogger("notebooklm_mcp.api")
 DEFAULT_QUERY_TIMEOUT = 120.0
 _MAX_CONVERSATION_TURN_PAGES = 50
 
+
+def _turn_key(entry: Any) -> tuple[Any, Any] | None:
+    """Identity of a khqZz turn entry: (turn_id, turn_type), or None if unusable.
+
+    Keyed on the type as well as the ID so that an answer and its query can
+    never collide even if they share an ID.
+    """
+    if isinstance(entry, list) and len(entry) >= 3 and isinstance(entry[0], (str, int)):
+        return (entry[0], entry[2])
+    return None
+
+
 GOOGLE_ERROR_CODES = {
     1: "CANCELLED",
     2: "UNKNOWN",
@@ -258,8 +270,10 @@ class ConversationMixin(BaseClient):
             notebook_id: The notebook UUID (used for the source-path request
                 param only; NotebookLM keys the lookup by conversation_id)
             conversation_id: The conversation UUID (from get_conversation_id)
-            limit: Page size per server request (default: 20); all pages are
-                followed until the continuation token is empty
+            limit: Page size per server request, counted in entries (one
+                query or one answer), so 20 entries = 10 turns (default: 20).
+                All pages are followed until the server stops returning a
+                continuation token.
 
         Returns:
             List of {"turn": int, "query": str, "answer": str} dicts in
@@ -272,6 +286,7 @@ class ConversationMixin(BaseClient):
         raw_turns: list[Any] = []
         page_token: Any = None
         seen_tokens: set[str] = set()
+        seen_turn_keys: set[tuple[Any, Any]] = set()
         for _page in range(_MAX_CONVERSATION_TURN_PAGES):
             params: list[Any] = [
                 [
@@ -294,8 +309,9 @@ class ConversationMixin(BaseClient):
                     path=f"/notebook/{notebook_id}",
                 )
             except Exception:
-                logger.debug(
-                    "Failed to fetch server conversation turns for conversation %s",
+                logger.warning(
+                    "Failed to fetch an older page of conversation turns for %s; "
+                    "returning the turns already fetched",
                     conversation_id,
                 )
                 if not raw_turns:
@@ -304,8 +320,20 @@ class ConversationMixin(BaseClient):
             if not result or not isinstance(result, list):
                 break
             page = result[0]
-            if isinstance(page, list):
-                raw_turns.extend(page)
+            # Keep only turns not already collected. If the server ignores the
+            # token it returns the same newest page again, and this stops the
+            # loop before duplicates are added.
+            fresh: list[Any] = []
+            for entry in page if isinstance(page, list) else []:
+                key = _turn_key(entry)
+                if key is not None:
+                    if key in seen_turn_keys:
+                        continue
+                    seen_turn_keys.add(key)
+                fresh.append(entry)
+            if not fresh:
+                break
+            raw_turns.extend(fresh)
             page_token = result[1] if len(result) > 1 else None
             if not page_token:
                 break
@@ -316,8 +344,6 @@ class ConversationMixin(BaseClient):
                 )
                 break
             seen_tokens.add(str(page_token))
-            if not isinstance(page, list) or not page:
-                break
         else:
             logger.warning(
                 "Conversation turns pagination hit the %d-page safety bound for %s; "

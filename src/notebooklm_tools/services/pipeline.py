@@ -168,6 +168,10 @@ def _execute_step(
 
     elif action == "studio_create":
         artifact_type = params.get("artifact_type", "audio")
+        if artifact_type == "comic":
+            raise ValidationError(
+                "comic creation is not supported in batch/pipeline; use studio_create with confirm.",
+            )
         return studio_service.create_artifact(
             client,
             notebook_id,
@@ -381,6 +385,16 @@ def pipeline_create(
         if action not in VALID_ACTIONS:
             raise ValidationError(
                 f"Step {i + 1}: Unknown action '{action}'. Valid: {', '.join(sorted(VALID_ACTIONS))}",
+            )
+        params = step.get("params")
+        if (
+            action == "studio_create"
+            and isinstance(params, dict)
+            and params.get("artifact_type") == "comic"
+        ):
+            raise ValidationError(
+                f"Step {i + 1}: comic creation is not supported in batch/pipeline; "
+                "use studio_create with confirm.",
             )
 
     pipeline_def = {

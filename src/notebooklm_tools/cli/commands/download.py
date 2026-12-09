@@ -434,6 +434,27 @@ def download_infographic(
     )
 
 
+@app.command("comic")
+def download_comic(
+    notebook_id: str = typer.Argument(..., help="Notebook ID"),
+    output: str | None = typer.Option(
+        None, "--output", "-o", help="Output path (default: ./{notebook_id}_comic.pdf)"
+    ),
+    artifact_id: str | None = typer.Option(None, "--id", help="Specific artifact ID"),
+    no_progress: bool = typer.Option(False, "--no-progress", help="Disable download progress bar"),
+):
+    """Download Comic (PDF). Comics take 2-15 minutes to generate."""
+    _streaming_download(
+        notebook_id,
+        "comic",
+        output,
+        artifact_id,
+        no_progress,
+        "comic.pdf",
+        "Downloading comic",
+    )
+
+
 # --- Simple (synchronous) downloads ---
 
 

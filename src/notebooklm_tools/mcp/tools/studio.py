@@ -96,10 +96,13 @@ def studio_create(
     title: str = "Mind Map",
     # Data table options
     description: str = "",
+    # Comic options (orientation is shared with infographic)
+    comic_style: str = "default",
+    comic_length: str = "medium",
 ) -> ResultDict:
     """Create any NotebookLM studio artifact. Unified creation tool.
 
-    Supports: audio, video, infographic, slide_deck, report, flashcards, quiz, data_table, mind_map
+    Supports: audio, video, infographic, slide_deck, report, flashcards, quiz, data_table, mind_map, comic
 
     Args:
         notebook_id: Notebook UUID
@@ -113,6 +116,7 @@ def studio_create(
             - quiz: Multiple choice quiz
             - data_table: Structured data table
             - mind_map: Visual mind map
+            - comic: Comic (PDF). Generation takes 2-15 minutes.
         source_ids: Source IDs to use (default: all sources)
         confirm: Must be True after user approval
 
@@ -129,6 +133,7 @@ def studio_create(
         - quiz: question_count (int), difficulty (easy|medium|hard)
         - data_table: description (required)
         - mind_map: title
+        - comic: comic_style (default|watercolor|kawaii|fantasy), comic_length (one_page|medium|long), orientation (landscape|portrait), language, focus_prompt. Comic is rolled out per Google account; generation takes 2-15 minutes.
 
         Common options:
         - language: BCP-47 code (en, es, fr, de, ja). Defaults to NOTEBOOKLM_HL env var or 'en'
@@ -188,6 +193,15 @@ def studio_create(
             settings.update({"description": description, "language": language})
         elif artifact_type == "mind_map":
             settings.update({"title": title})
+        elif artifact_type == "comic":
+            settings.update(
+                {
+                    "style": comic_style,
+                    "length": comic_length,
+                    "orientation": orientation,
+                    "language": language,
+                }
+            )
         if focus_prompt:
             settings["focus_prompt"] = focus_prompt
 
@@ -230,6 +244,8 @@ def studio_create(
 
     try:
         client = get_client()
+        # Comics take no title: the service ignores it, so it is not sent.
+        title_options: dict[str, Any] = {} if artifact_type == "comic" else {"title": title}
         result = studio_service.create_artifact(
             client,
             notebook_id,
@@ -252,8 +268,10 @@ def studio_create(
             difficulty=difficulty,
             language=language,
             focus_prompt=focus_prompt,
-            title=title,
             description=description,
+            comic_style=comic_style,
+            comic_length=comic_length,
+            **title_options,
         )
         artifact_status = result.get("status")
         result_payload = dict(result)
@@ -309,7 +327,9 @@ def studio_status(
                 - created_at: Creation timestamp
                 - error_reason: Failure guidance when status is failed
               With include_details=True, artifacts also include prompts, source IDs,
-              report content, media URLs, and other rich fields.
+              report content, media URLs (audio_url, video_url, infographic_url,
+              slide_deck_url), comic_url and comic_page_count (comics), and other
+              rich fields.
             - summary: Counts of total, completed, in_progress, queued
             - pagination: returned, offset, limit, and has_more
     """
@@ -541,61 +561,76 @@ def studio_delete(
 def studio_revise(
     notebook_id: str,
     artifact_id: str,
-    slide_instructions: list[studio_service.SlideInstruction],
+    slide_instructions: list[studio_service.SlideInstruction] | None = None,
     confirm: bool = False,
+    add_pages: list[studio_service.NewPage] | None = None,
+    delete_pages: list[int] | None = None,
+    page_order: list[int] | None = None,
 ) -> ResultDict:
-    """Revise individual slides in an existing slide deck. Creates a NEW artifact.
+    """Revise a slide deck or a comic. Creates a NEW artifact.
 
-    Only slide decks support revision. The original artifact is not modified.
-    Poll studio_status after calling to check when the new deck is ready.
+    The original is not modified. Poll studio_status after calling to check when
+    the new artifact is ready. All numbers are 1-based and refer to the current
+    slides/pages.
 
     Args:
         notebook_id: Notebook UUID
-        artifact_id: UUID of the existing slide deck to revise (from studio_status)
-        slide_instructions: List of revision instructions, each with:
-            - slide: Slide number (1-based, slide 1 = first slide)
-            - instruction: Text describing the desired change
+        artifact_id: UUID of the slide deck or comic to revise (from studio_status)
+        slide_instructions: Changes to existing slides or comic pages, each with:
+            - slide: slide or page number
+            - instruction: the desired change
             Example: [{"slide": 1, "instruction": "Make the title larger"}]
         confirm: Must be True after user approval
+        add_pages: Comics only. [{"after": 2, "instruction": "what the new page shows"}];
+            after=0 inserts at the start
+        delete_pages: Comics only. Page numbers to remove, e.g. [4]
+        page_order: Comics only. New order of the kept pages, e.g. [3, 1, 2]
 
     Example:
         studio_revise(
             notebook_id="abc",
-            artifact_id="xyz",
-            slide_instructions=[
-                {"slide": 1, "instruction": "Make the title larger"},
-                {"slide": 3, "instruction": "Remove the image"}
-            ],
+            artifact_id="comic-id",
+            slide_instructions=[{"slide": 2, "instruction": "Make it night time"}],
+            delete_pages=[4],
             confirm=True
         )
     """
     if not confirm:
+        settings: dict[str, Any] = {
+            "notebook_id": notebook_id,
+            "artifact_id": artifact_id,
+            "slides_to_revise": [
+                f"Slide {s.get('slide', '?')}: {s.get('instruction', '')}"
+                for s in slide_instructions or []
+            ],
+        }
+        if add_pages:
+            settings["add_pages"] = add_pages
+        if delete_pages:
+            settings["delete_pages"] = delete_pages
+        if page_order:
+            settings["page_order"] = page_order
         return {
             "status": "pending_confirmation",
-            "message": "Please confirm before revising slide deck:",
-            "settings": {
-                "notebook_id": notebook_id,
-                "artifact_id": artifact_id,
-                "slides_to_revise": [
-                    f"Slide {s.get('slide', '?')}: {s.get('instruction', '')}"
-                    for s in slide_instructions
-                ]
-                if slide_instructions
-                else [],
-            },
-            "note": "This creates a NEW slide deck with revisions applied. The original is not modified. Set confirm=True after user approves.",
+            "message": "Please confirm before revising:",
+            "settings": settings,
+            "note": "This creates a NEW artifact with the changes applied. The original is not modified. Set confirm=True after user approves.",
         }
 
     try:
         if not artifact_id:
             return error_result("artifact_id is required.")
-        if not slide_instructions:
+        if not (slide_instructions or add_pages or delete_pages or page_order):
             return error_result("slide_instructions must not be empty.")
         client = get_client()
         result = studio_service.revise_artifact(
             client,
             artifact_id,
             slide_instructions,
+            notebook_id=notebook_id,
+            add_pages=add_pages,
+            delete_pages=delete_pages,
+            page_order=page_order,
         )
         return {
             "status": "success",

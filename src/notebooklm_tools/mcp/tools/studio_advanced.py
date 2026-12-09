@@ -93,6 +93,16 @@ def _get_studio_types() -> dict[str, Any]:
                 "title": "Mind map title (default: Mind Map)",
             },
         },
+        "comic": {
+            "description": "Comic (PDF). Generation takes 2-15 minutes; rolled out per Google account.",
+            "options": {
+                "comic_style": ["default", "watercolor", "kawaii", "fantasy"],
+                "comic_length": ["one_page", "medium", "long"],
+                "orientation": ["landscape", "portrait"],
+                "language": "BCP-47 code",
+                "focus_prompt": "Optional focus topic",
+            },
+        },
     }
 
     return {

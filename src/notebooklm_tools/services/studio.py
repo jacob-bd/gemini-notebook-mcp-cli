@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -42,7 +42,15 @@ VALID_ARTIFACT_TYPES = frozenset(
         "quiz",
         "data_table",
         "mind_map",
+        "comic",
     ]
+)
+
+# Comic prompts are capped by the UI at 5000 characters.
+_COMIC_PROMPT_MAX_CHARS = 5000
+# Shown when a comic create/status path fails: Comic is rolled out per account.
+_COMIC_ROLLOUT_HINT = (
+    "Comic is rolled out per Google account; it may not be available on this account yet."
 )
 
 # Type-2 report formats the API accepts for classic (text) reports. Interactive
@@ -124,6 +132,8 @@ class ArtifactInfo(TypedDict, total=False):
     video_url: str | None
     infographic_url: str | None
     slide_deck_url: str | None
+    comic_url: str | None
+    comic_page_count: int | None
     report_content: str | None
     report_prompt: str | None
     report_language: str | None
@@ -156,7 +166,7 @@ class RenameResult(TypedDict):
 class ReviseResult(TypedDict):
     """Result of revising a slide deck."""
 
-    artifact_type: str  # "slide_deck"
+    artifact_type: str  # "slide_deck" or "comic"
     artifact_id: str  # new artifact UUID
     original_artifact_id: str  # original artifact UUID
     status: str  # "in_progress"
@@ -164,9 +174,16 @@ class ReviseResult(TypedDict):
 
 
 class SlideInstruction(TypedDict):
-    """Instruction for revising a single slide."""
+    """Instruction for revising a single slide or comic page (1-based)."""
 
     slide: int
+    instruction: str
+
+
+class NewPage(TypedDict):
+    """A comic page to add. ``after`` is a current page number; 0 = at the start."""
+
+    after: int
     instruction: str
 
 
@@ -274,8 +291,36 @@ def _validate_result(result: Mapping[str, object] | None, artifact_type: str) ->
                 f"NotebookLM rejected {artifact_type.replace('_', ' ')} creation. "
                 f"Try again later or create from NotebookLM UI for diagnosis."
             ),
+            hint=_COMIC_ROLLOUT_HINT if artifact_type == "comic" else None,
         )
     return artifact_id
+
+
+def _validate_comic_options(
+    *,
+    comic_style: str,
+    comic_length: str,
+    orientation: str,
+    focus_prompt: str,
+) -> None:
+    """Validate comic options before any API call.
+
+    Raises:
+        ValidationError: If the prompt is too long or a style, length, or
+            orientation is not supported
+    """
+    if len(focus_prompt) > _COMIC_PROMPT_MAX_CHARS:
+        raise ValidationError(
+            f"Comic prompt must be at most {_COMIC_PROMPT_MAX_CHARS} characters "
+            f"(got {len(focus_prompt)}).",
+        )
+    resolve_code(constants.COMIC_STYLES, comic_style, "comic style")
+    resolve_code(constants.COMIC_LENGTHS, comic_length, "comic length")
+    if orientation not in constants.COMIC_ORIENTATIONS:
+        valid = ", ".join(constants.COMIC_ORIENTATIONS)
+        raise ValidationError(
+            f"Unknown comic orientation '{orientation}'. Valid options: {valid}",
+        )
 
 
 def _normalize_video_style(
@@ -350,11 +395,16 @@ def create_artifact(
     title: str = "Mind Map",
     # Data table
     description: str = "",
+    # Comic
+    comic_style: str = "default",
+    comic_length: str = "medium",
 ) -> CreateResult | MindMapResult:
-    """Create a studio artifact. Unified function for all 9 artifact types.
+    """Create a studio artifact. Unified function for all supported artifact types.
 
     Handles type validation, code resolution, source ID resolution,
     and result validation. Mind maps use the two-step generate→save pattern.
+    Comic options (``comic_style``, ``comic_length``, ``orientation``) are
+    validated before any API call; ``orientation`` is shared with infographics.
 
     Returns:
         CreateResult for standard artifacts, MindMapResult for mind maps
@@ -372,6 +422,14 @@ def create_artifact(
 
     if artifact_type == "report":
         _validate_report_options(report_format, report_template)
+
+    if artifact_type == "comic":
+        _validate_comic_options(
+            comic_style=comic_style,
+            comic_length=comic_length,
+            orientation=orientation,
+            focus_prompt=focus_prompt,
+        )
 
     if artifact_type == "video":
         # Cinematic/Short formats: --style-prompt maps to custom_instructions (same as
@@ -434,6 +492,8 @@ def create_artifact(
             language=language,
             focus_prompt=focus_prompt,
             description=description,
+            comic_style=comic_style,
+            comic_length=comic_length,
         )
 
         artifact_id = _validate_result(result, artifact_type)
@@ -471,6 +531,7 @@ def create_artifact(
         raise ServiceError(
             f"Failed to create {artifact_type}: {formatted_error}",
             user_message=f"Could not create {artifact_type.replace('_', ' ')} — {formatted_error}.",
+            hint=_COMIC_ROLLOUT_HINT if artifact_type == "comic" else None,
         ) from e
     except RPCDriftError as e:
         # Let the actionable NOTEBOOKLM_RPC_OVERRIDES guidance reach the user verbatim.
@@ -560,6 +621,21 @@ def _dispatch_create(
             source_ids=source_ids,
             format_code=format_code,
             length_code=length_code,
+            language=kwargs["language"],
+            focus_prompt=kwargs["focus_prompt"],
+        )
+
+    elif artifact_type == "comic":
+        return client.create_comic(
+            notebook_id,
+            source_ids=source_ids,
+            comic_style_code=resolve_code(
+                constants.COMIC_STYLES, kwargs["comic_style"], "comic style"
+            ),
+            comic_length_code=resolve_code(
+                constants.COMIC_LENGTHS, kwargs["comic_length"], "comic length"
+            ),
+            portrait=constants.COMIC_ORIENTATIONS[kwargs["orientation"]],
             language=kwargs["language"],
             focus_prompt=kwargs["focus_prompt"],
         )
@@ -886,6 +962,14 @@ def get_studio_status(
             if isinstance(raw_artifact.get("slide_deck_url"), str)
             or raw_artifact.get("slide_deck_url") is None
             else None,
+            "comic_url": raw_artifact.get("comic_url")
+            if isinstance(raw_artifact.get("comic_url"), str)
+            or raw_artifact.get("comic_url") is None
+            else None,
+            "comic_page_count": raw_artifact.get("comic_page_count")
+            if isinstance(raw_artifact.get("comic_page_count"), int)
+            or raw_artifact.get("comic_page_count") is None
+            else None,
             "report_content": raw_artifact.get("report_content")
             if isinstance(raw_artifact.get("report_content"), str)
             or raw_artifact.get("report_content") is None
@@ -1061,49 +1145,200 @@ def delete_artifact(
 def revise_artifact(
     client: NotebookLMClient,
     artifact_id: str,
-    slide_instructions: Sequence[SlideInstruction],
+    slide_instructions: Sequence[SlideInstruction] | None = None,
+    *,
+    notebook_id: str | None = None,
+    add_pages: Sequence[NewPage] | None = None,
+    delete_pages: Sequence[int] | None = None,
+    page_order: Sequence[int] | None = None,
 ) -> ReviseResult:
-    """Revise a slide deck with per-slide instructions.
-
-    Creates a NEW artifact — the original is not modified.
+    """Revise a slide deck or a comic. Creates a NEW artifact.
 
     Args:
         client: NotebookLM client
-        artifact_id: UUID of the existing slide deck
+        artifact_id: UUID of the existing slide deck or comic
         slide_instructions: List of dicts with 'slide' (1-based) and 'instruction' keys
             e.g. [{"slide": 1, "instruction": "Make the title larger"}]
+        notebook_id: Notebook UUID. Required to revise a comic. When given, the
+            artifact type is checked first.
+        add_pages: Comics only. Pages to insert.
+        delete_pages: Comics only. Current page numbers to remove.
+        page_order: Comics only. New order of the remaining current pages.
 
     Returns:
         ReviseResult with new artifact details
 
     Raises:
-        ValidationError: If inputs are invalid
+        ValidationError: If inputs are invalid or the artifact cannot be revised
         ServiceError: If API call fails
     """
     if not artifact_id:
         raise ValidationError("artifact_id is required")
+    page_changes = bool(add_pages or delete_pages or page_order)
+
+    match = _find_artifact(client, notebook_id, artifact_id) if notebook_id else None
+    if match is not None:
+        if match.get("type") == "comic":
+            return _revise_comic(
+                client, match, slide_instructions, add_pages, delete_pages, page_order
+            )
+        if match.get("type") != "slide_deck":
+            raise ValidationError(
+                f"Artifact {artifact_id} is a {match.get('type')}; revise supports "
+                "slide decks and comics only.",
+            )
+
+    if page_changes:
+        raise ValidationError("Adding, deleting and reordering pages is supported for comics only.")
     if not slide_instructions:
         raise ValidationError("slide_instructions must not be empty")
 
-    # Validate and convert 1-based slide numbers to 0-based
+    converted = _convert_instructions(slide_instructions, "Slide")
+    return _send_revision(
+        lambda: client.revise_slide_deck(artifact_id=artifact_id, slide_instructions=converted),
+        artifact_id,
+        "slide_deck",
+    )
+
+
+def revise_comic(
+    client: NotebookLMClient,
+    notebook_id: str,
+    artifact_id: str,
+    *,
+    page_instructions: Sequence[SlideInstruction] | None = None,
+    add_pages: Sequence[NewPage] | None = None,
+    delete_pages: Sequence[int] | None = None,
+    page_order: Sequence[int] | None = None,
+) -> ReviseResult:
+    """Revise a comic: change, add, delete or reorder pages. Creates a NEW comic.
+
+    All page numbers refer to the comic's current pages and start at 1.
+
+    Raises:
+        ValidationError: If the artifact is not a completed comic or a change is invalid
+        ServiceError: If API call fails
+    """
+    match = _find_artifact(client, notebook_id, artifact_id)
+    if match is None:
+        raise ValidationError(f"Artifact {artifact_id} was not found in this notebook.")
+    if match.get("type") != "comic":
+        raise ValidationError(f"Artifact {artifact_id} is a {match.get('type')}, not a comic.")
+    return _revise_comic(client, match, page_instructions, add_pages, delete_pages, page_order)
+
+
+def _find_artifact(
+    client: NotebookLMClient, notebook_id: str, artifact_id: str
+) -> ArtifactInfo | None:
+    matches = get_studio_status(client, notebook_id, artifact_id=artifact_id)["artifacts"]
+    return next((m for m in matches if m.get("artifact_id") == artifact_id), None)
+
+
+def _convert_instructions(
+    instructions: Sequence[SlideInstruction], noun: str
+) -> list[tuple[int, str]]:
+    """Validate 1-based instructions and convert them to 0-based pairs."""
     converted: list[tuple[int, str]] = []
-    for item in slide_instructions:
-        slide_num = item.get("slide")
+    for item in instructions:
+        number = item.get("slide")
         instruction = item.get("instruction", "")
-        if not isinstance(slide_num, int) or slide_num < 1:
+        if not isinstance(number, int) or number < 1:
             raise ValidationError(
-                f"Slide numbers must be integers >= 1 (got {slide_num!r}). "
-                f"Slide numbers are 1-based (slide 1 = first slide)."
+                f"{noun} numbers must be integers >= 1 (got {number!r}). "
+                f"{noun} numbers are 1-based ({noun.lower()} 1 = first {noun.lower()})."
             )
         if not instruction:
-            raise ValidationError(f"Instruction for slide {slide_num} must not be empty.")
-        converted.append((slide_num - 1, instruction))  # 0-based for API
+            raise ValidationError(f"Instruction for {noun.lower()} {number} must not be empty.")
+        converted.append((number - 1, instruction))  # 0-based for API
+    return converted
 
-    try:
-        result = client.revise_slide_deck(
-            artifact_id=artifact_id,
-            slide_instructions=converted,
+
+def _revise_comic(
+    client: NotebookLMClient,
+    comic: ArtifactInfo,
+    page_instructions: Sequence[SlideInstruction] | None,
+    add_pages: Sequence[NewPage] | None,
+    delete_pages: Sequence[int] | None,
+    page_order: Sequence[int] | None,
+) -> ReviseResult:
+    artifact_id = comic["artifact_id"]
+    if comic.get("status") != "completed":
+        raise ValidationError(
+            f"Comic {artifact_id} is {comic.get('status')}; only a completed comic can be revised."
         )
+    total = comic.get("comic_page_count")
+    if not total:
+        raise ServiceError(
+            f"No page count for comic {artifact_id}",
+            user_message="Could not read the comic's pages, so it cannot be revised.",
+        )
+
+    def check_page(number: object, what: str) -> int:
+        if not isinstance(number, int) or not 1 <= number <= total:
+            raise ValidationError(f"{what} {number!r} is not a page of this comic (1-{total}).")
+        return number
+
+    edits = _convert_instructions(page_instructions or [], "Page")
+    deleted = [check_page(n, "Deleted page") for n in delete_pages or []]
+    if len(set(deleted)) != len(deleted):
+        raise ValidationError("delete_pages lists the same page more than once.")
+    edited = [index + 1 for index, _ in edits]
+    for number in edited:
+        check_page(number, "Edited page")
+        if number in deleted:
+            raise ValidationError(f"Page {number} cannot be both edited and deleted.")
+    if len(set(edited)) != len(edited):
+        raise ValidationError("Give one instruction per page.")
+
+    remaining = [n for n in range(1, total + 1) if n not in deleted]
+    if page_order:
+        if sorted(page_order) != remaining:
+            raise ValidationError(
+                f"page_order must list each remaining page exactly once: {remaining}."
+            )
+        sequence = list(page_order)
+    else:
+        sequence = remaining
+
+    inserts: dict[int, list[str]] = {}
+    for page in add_pages or []:
+        after, instruction = page.get("after"), page.get("instruction", "")
+        if after != 0 and after not in remaining:
+            raise ValidationError(
+                f"add_pages 'after' must be 0 (start) or a page you are keeping (got {after!r})."
+            )
+        if not instruction:
+            raise ValidationError("Each added page needs an instruction.")
+        inserts.setdefault(after, []).append(instruction)
+
+    new_pages = list(inserts.get(0, []))
+    order = [-1] * len(new_pages)
+    for number in sequence:
+        order.append(number - 1)
+        for instruction in inserts.get(number, []):
+            order.append(-1)
+            new_pages.append(instruction)
+
+    if not order:
+        raise ValidationError("A comic must keep at least one page.")
+    restructured = order != list(range(total))
+    if not edits and not restructured:
+        raise ValidationError("Nothing to change: edit, add, delete or reorder at least one page.")
+
+    return _send_revision(
+        lambda: client.revise_comic(artifact_id, edits, new_pages, order if restructured else None),
+        artifact_id,
+        "comic",
+    )
+
+
+def _send_revision(
+    send: Callable[[], dict[str, Any] | None], artifact_id: str, artifact_type: str
+) -> ReviseResult:
+    """Run a revision call and map failures to ServiceError."""
+    noun = artifact_type.replace("_", " ")
+    try:
+        result = send()
     except RPCError as e:
         short_detail = e.detail_type.rsplit(".", 1)[-1] if e.detail_type else ""
         formatted_error = (
@@ -1116,17 +1351,18 @@ def revise_artifact(
             )
         elif e.error_code == 7:
             hint = (
-                "Verify the artifact_id points to a completed slide deck in an editable "
-                "notebook you own. NotebookLM rejects revisions for view-only/shared decks."
+                f"Verify the artifact_id points to a completed {noun} in an editable "
+                "notebook you own. NotebookLM rejects revisions "
+                f"for view-only/shared {noun.split()[-1]}s."
             )
         else:
             hint = (
-                "Verify the artifact_id points to a completed slide deck and retry. "
+                f"Verify the artifact_id points to a completed {noun} and retry. "
                 "If it still fails, NotebookLM is rejecting the revision request."
             )
         raise ServiceError(
-            f"Failed to revise slide deck: {formatted_error}",
-            user_message=f"Failed to revise slide deck — {formatted_error}.",
+            f"Failed to revise {noun}: {formatted_error}",
+            user_message=f"Failed to revise {noun} — {formatted_error}.",
             hint=hint,
         ) from e
     except RPCDriftError as e:
@@ -1134,25 +1370,25 @@ def revise_artifact(
         raise ServiceError(message=str(e), user_message=str(e)) from e
     except Exception as e:
         raise ServiceError(
-            f"Failed to revise slide deck: {e}",
-            user_message="Could not revise slide deck.",
+            f"Failed to revise {noun}: {e}",
+            user_message=f"Could not revise {noun}.",
         ) from e
 
     if not result or not result.get("artifact_id"):
         raise ServiceError(
-            "NotebookLM rejected slide deck revision — no artifact returned.",
+            f"NotebookLM rejected {noun} revision — no artifact returned.",
             user_message=(
-                "NotebookLM rejected slide deck revision. "
-                "Verify the artifact_id is a valid slide deck and try again."
+                f"NotebookLM rejected {noun} revision. "
+                f"Verify the artifact_id is a valid {noun} and try again."
             ),
         )
 
     return ReviseResult(
-        artifact_type="slide_deck",
+        artifact_type=artifact_type,
         artifact_id=result["artifact_id"],
         original_artifact_id=artifact_id,
         status=result.get("status", "in_progress"),
-        message="Slide deck revision started. A new artifact will be created.",
+        message=f"{noun.capitalize()} revision started. A new artifact will be created.",
     )
 
 

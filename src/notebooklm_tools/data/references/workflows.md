@@ -300,6 +300,9 @@ sleep 5
 # Step 5: Generate infographic for visual summary
 nlm infographic create pres --orientation landscape --detail standard --confirm
 
+# Optional: a comic (PDF; takes 2-15 minutes, so wait before downloading)
+nlm comic create pres --style watercolor --length medium --orientation portrait --confirm
+
 # Step 6: Check outputs
 nlm studio status pres
 ```
@@ -651,6 +654,7 @@ allowed `settings`.
    - quiz: `difficulty` (easy/medium/hard), `question_amount` (fewer/standard/more)
    - flashcards: `difficulty`, `card_amount` (fewer/standard/more)
    - infographic: `orientation` (landscape/portrait/square), `detail_level` (concise/standard/detailed), `infographic_style` (e.g. professional/scientific/kawaii)
+   - comic: `comic_style` (default/watercolor/kawaii/fantasy), `comic_length` (one_page/medium/long), `orientation` (landscape/portrait)
    - slide deck: `slide_format` (detailed_deck/presenter_slides), `slide_length` (short/default)
    - audio: `audio_format` (deep_dive/brief/critique/debate)
    - video: `video_format` (explainer/cinematic/short); always set it — default `explainer`, `cinematic` only when the user asks (quota-limited)

@@ -48,14 +48,14 @@ mcp = FastMCP(
 **Auth:** If you get authentication errors, run `nlm login` via your Bash/terminal tool. This is the automated authentication method that handles everything. Only use save_auth_tokens as a fallback if the CLI fails.
 **Account Switching:** Call the `profile` tool (action=list, then action=switch with name=<profile>). The switch lasts until this MCP server restarts and may apply to other open chats if the app shares one server; add make_default=true only when the user asks to change their default account. `nlm login switch <profile>` in a terminal changes the saved default.
 **Confirmation:** Tools with confirm param require user approval before setting confirm=True.
-**Studio:** After creating audio/video/infographic/slides, poll studio_status for completion.
+**Studio:** After creating audio/video/infographic/slides/comic, poll studio_status for completion. Comics take 2-15 minutes.
 **User notices:** If a tool result contains `user_notice`, relay it to the user once in one short line.
 **Active account:** If a tool result contains `active_profile_note`, tell the user which account is in use once per conversation.
 
 Consolidated tools:
 - source_add(source_type=url|text|drive|file, url=..., document_id=..., text=..., file_path=...): Add any source type
-- studio_create(artifact_type=audio|video|...): Create any artifact type
-- studio_revise: Revise individual slides in an existing slide deck
+- studio_create(artifact_type=audio|video|...|comic): Create any artifact type
+- studio_revise: Revise slides in a deck, or change/add/delete/reorder comic pages (creates a new artifact)
 - Interactive reports: studio_create(artifact_type="report", report_format="Interactive") to create;
   report(action=get|elements|generate) to read it and generate its embedded audio / video /
   slide deck / infographic / flashcards / quiz / mind map elements (generate validates a plan

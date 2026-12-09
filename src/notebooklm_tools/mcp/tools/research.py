@@ -71,8 +71,8 @@ def research_status(
         compact: If True (default), truncate report and limit sources shown to save tokens.
                 Use compact=False to get full details.
         task_id: Optional Task ID to poll for a specific research task.
-        query: Optional query text for fallback matching when task_id changes (deep research).
-            Contributed by @saitrogen (PR #15).
+        query: Optional query text for task discovery when task_id is omitted.
+            It never overrides an explicitly requested task ID.
         auto_import: If True, require the original task_id from research_start and
             use a durable at-most-once claim. Uncertain mutations are never
             retried automatically; reconcile existing sources manually.

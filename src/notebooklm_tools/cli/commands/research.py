@@ -203,9 +203,11 @@ def check_status(
     Use --max-wait 0 for a single status check.
     """
     try:
+        if task_id is not None and (not task_id.strip() or task_id != task_id.strip()):
+            console.print("[red]Error:[/red] Exact, unmodified research task ID is required.")
+            raise typer.Exit(1)
+        # Notebook aliases are supported; research task IDs are opaque provider IDs.
         notebook_id = get_alias_manager().resolve(notebook_id)
-        if task_id:
-            task_id = get_alias_manager().resolve(task_id)
 
         # Polling loop is a CLI-only presentation concern (progress spinners)
         if max_wait > 0:

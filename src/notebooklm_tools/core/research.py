@@ -93,9 +93,9 @@ class ResearchMixin(BaseClient):
         Args:
             notebook_id: The notebook UUID
             target_task_id: Optional specific task ID to poll for
-            target_query: Optional query text for fallback matching when task_id
-                changes (deep research may mutate task_id internally).
-                Contributed by @saitrogen (PR #15).
+            target_query: Optional query text for selecting a task only when
+                target_task_id is omitted. Never use query similarity to replace
+                an explicitly requested task ID (even if deep research changes IDs).
 
         Returns:
             Dict with status, sources, and summary when complete

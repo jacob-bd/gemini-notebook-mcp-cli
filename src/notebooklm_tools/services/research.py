@@ -409,9 +409,9 @@ def poll_research(
             import_state = "guard_unavailable"
             import_error = "import_task_identity_required"
         elif not isinstance(completed_task_id, str) or completed_task_id != task_id:
-            # Core polling can fall back to a different task when the provider
-            # mutates IDs. That fallback is acceptable for display, never for
-            # a non-idempotent import of an unproven task.
+            # Preserve this identity check even when core polling enforces it.
+            # A custom client must never authorize a non-idempotent import
+            # against a task different from the caller's original ID.
             imported = None
             import_state = "guard_unavailable"
             import_error = "import_task_mismatch"

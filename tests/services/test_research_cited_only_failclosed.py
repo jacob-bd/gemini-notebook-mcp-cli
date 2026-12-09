@@ -12,6 +12,7 @@ def _client(sources, report):
     client = MagicMock()
     client.poll_research.return_value = {
         "status": "completed",
+        "task_id": "task-1",
         "sources": sources,
         "report": report,
     }

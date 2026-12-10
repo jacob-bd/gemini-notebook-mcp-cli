@@ -22,6 +22,21 @@ from .errors import NotebookLMError
 logger = logging.getLogger("notebooklm_mcp.api")
 
 
+def _iter_query_lines(chunks: Iterable[str]) -> Iterator[str]:
+    """Split protocol lines on LF while preserving Unicode separators inside JSON."""
+    pending: list[str] = []
+    for chunk in chunks:
+        lines = chunk.split("\n")
+        pending.append(lines[0])
+        if len(lines) == 1:
+            continue
+        yield "".join(pending)
+        yield from lines[1:-1]
+        pending = [lines[-1]] if lines[-1] else []
+    if pending:
+        yield "".join(pending)
+
+
 def _debug_log_head(lines: Iterable[str], limit: int = 2000) -> Iterator[str]:
     """Pass lines through, logging the first ``limit`` chars at DEBUG level."""
     head: list[str] | None = [] if logger.isEnabledFor(logging.DEBUG) else None
@@ -655,7 +670,7 @@ class ConversationMixin(BaseClient):
             ):
                 response.raise_for_status()
                 answer_text, citation_data, server_conv_id = self._parse_query_response(
-                    _debug_log_head(response.iter_lines())
+                    _debug_log_head(_iter_query_lines(response.iter_text()))
                 )
 
         # If the server assigned a conversation ID in the response, use it.
@@ -742,17 +757,17 @@ class ConversationMixin(BaseClient):
             backend (used for persistent chat history), or None if not found.
         """
 
-        def _iter_lines():
+        def _iter_lines(body: str) -> Iterator[str]:
             """Yield response lines without materializing the full body."""
             # Remove anti-XSSI prefix
-            line_start = 4 if response_text.startswith(")]}'") else 0
-            response_length = len(response_text)
+            line_start = 4 if body.startswith(")]}'") else 0
+            response_length = len(body)
             while line_start < response_length:
-                line_end = response_text.find("\n", line_start)
+                line_end = body.find("\n", line_start)
                 if line_end == -1:
-                    yield response_text[line_start:]
+                    yield body[line_start:]
                     return
-                yield response_text[line_start:line_end]
+                yield body[line_start:line_end]
                 line_start = line_end + 1
 
         longest_answer = ""
@@ -779,7 +794,9 @@ class ConversationMixin(BaseClient):
                     longest_thinking = text
 
         # Parse chunks - prioritize type 1 (answers) over type 2 (thinking)
-        lines = iter(_iter_lines()) if isinstance(response_text, str) else iter(response_text)
+        lines = (
+            _iter_lines(response_text) if isinstance(response_text, str) else iter(response_text)
+        )
         for raw_line in lines:
             line = raw_line.strip()
             if not line or line == ")]}'":

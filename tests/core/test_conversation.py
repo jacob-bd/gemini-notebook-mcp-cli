@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
+import httpx
 import pytest
 
 from notebooklm_tools.core.base import BaseClient
@@ -427,9 +428,9 @@ class TestDeleteChatHistory:
         )
 
 
-def _lines(text):
-    """Mimic httpx Response.iter_lines() for a streamed query body."""
-    return lambda: iter(text.split("\n"))
+def _text_chunks(text):
+    """Supply a test body through httpx's text iterator."""
+    return httpx.Response(200, text=text).iter_text
 
 
 class TestQueryUsesServerConversationId:
@@ -446,7 +447,7 @@ class TestQueryUsesServerConversationId:
             patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class,
         ):
             mock_response = mock_client_class.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
-            mock_response.iter_lines.side_effect = _lines(
+            mock_response.iter_text.side_effect = _text_chunks(
                 ")]}'\n100\n"
                 + json.dumps(
                     [
@@ -481,7 +482,7 @@ class TestQueryUsesServerConversationId:
             patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class,
         ):
             mock_response = mock_client_class.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
-            mock_response.iter_lines.side_effect = _lines(
+            mock_response.iter_text.side_effect = _text_chunks(
                 ")]}'\n100\n"
                 + json.dumps(
                     [
@@ -509,7 +510,7 @@ class TestQueryUsesServerConversationId:
             patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class,
         ):
             mock_response = mock_client_class.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
-            mock_response.iter_lines.side_effect = _lines(
+            mock_response.iter_text.side_effect = _text_chunks(
                 ")]}'\n100\n"
                 + json.dumps(
                     [
@@ -544,7 +545,7 @@ class TestQueryUsesServerConversationId:
             patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class,
         ):
             mock_response = mock_client_class.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
-            mock_response.iter_lines.side_effect = _lines(
+            mock_response.iter_text.side_effect = _text_chunks(
                 ")]}'\n100\n"
                 + json.dumps(
                     [["wrb.fr", None, json.dumps([["An Enterprise answer.", None, [], None, [1]]])]]
@@ -570,7 +571,7 @@ class TestQueryUsesServerConversationId:
             patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class,
         ):
             mock_response = mock_client_class.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
-            mock_response.iter_lines.side_effect = _lines(
+            mock_response.iter_text.side_effect = _text_chunks(
                 ")]}'\n100\n"
                 + json.dumps([["wrb.fr", None, json.dumps([["An answer.", None, [], None, [1]]])]])
             )
@@ -597,7 +598,7 @@ class TestQueryUsesServerConversationId:
             patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class,
         ):
             mock_post = mock_client_class.return_value.__enter__.return_value.stream
-            mock_post.return_value.__enter__.return_value.iter_lines.side_effect = _lines(
+            mock_post.return_value.__enter__.return_value.iter_text.side_effect = _text_chunks(
                 ")]}'\n100\n"
                 + json.dumps(
                     [["wrb.fr", None, json.dumps([["A grounded answer.", None, [], None, [1]]])]]
@@ -635,7 +636,7 @@ class TestQueryUsesServerConversationId:
         mixin._location = "global"
         with patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class:
             mock_post = mock_client_class.return_value.__enter__.return_value.stream
-            mock_post.return_value.__enter__.return_value.iter_lines.side_effect = _lines(
+            mock_post.return_value.__enter__.return_value.iter_text.side_effect = _text_chunks(
                 ")]}'\n100\n"
                 + json.dumps(
                     [["wrb.fr", None, json.dumps([["Enterprise answer.", None, [], None, [1]]])]]
@@ -654,6 +655,27 @@ class TestQueryUsesServerConversationId:
             "Enterprise question?",
             {"70000": "projects/project-123/locations/global/notebooks/nb-123"},
         ]
+
+
+@pytest.mark.parametrize("separator", ["\x85", "\u2028", "\u2029"])
+def test_query_preserves_unicode_separators_in_streamed_answer(separator):
+    answer = f"First paragraph.{separator}Second paragraph."
+    inner = json.dumps([[answer, None, [], None, [1]]], ensure_ascii=False)
+    frame = json.dumps([["wrb.fr", None, inner]], ensure_ascii=False).encode()
+    body = b")]}'\n" + str(len(frame)).encode() + b"\n" + frame
+
+    class ChunkedBody(httpx.SyncByteStream):
+        def __iter__(self):
+            for offset in range(0, len(body), 2):
+                yield body[offset : offset + 2]
+
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, stream=ChunkedBody()))
+    client = httpx.Client(transport=transport)
+    mixin = ConversationMixin(cookies={"test": "cookie"}, csrf_token="test")
+    with patch("notebooklm_tools.core.conversation._httpx.Client", return_value=client):
+        result = mixin.query("nb-123", "Hello?", source_ids=["src-1"], conversation_id="conv-1")
+
+    assert result["answer"] == answer
 
 
 class TestConversationMixinMethods:

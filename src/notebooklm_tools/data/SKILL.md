@@ -1,6 +1,6 @@
 ---
 name: nlm-skill
-version: "0.18.0"
+version: "0.18.1"
 description: 'Expert guide for the Gemini Notebook (formerly Google NotebookLM) CLI (`nlm`) and MCP server - interfaces for Gemini Notebook. Use this skill when users want to interact with Gemini Notebook programmatically, including: creating/managing notebooks, checking plan usage and quota windows, adding sources (URLs, YouTube, text, Google Drive), generating content (podcasts, reports, interactive reports, interactive sites/web apps, quizzes, flashcards, mind maps, slides, infographics, comics, videos, data tables), conducting research, chatting with sources, or automating Gemini Notebook workflows. Triggers on mentions of "nlm", "notebooklm", "Gemini Notebook", "plan usage", "quota", "podcast generation", "audio overview", "comic", "interactive site", "interactive app", "make me a site", "web app", "interactive report", "lesson report", "refactor document", "critique draft", or any Gemini Notebook-related automation task.'
 ---
 
@@ -279,6 +279,13 @@ By default, `notebook_query` continues the notebook's persistent chat when
 `conversation_id` is omitted. For an independent question, pass
 `new_conversation=True` (or use `--new-conversation` with the CLI).
 
+**Chat prompt length limit:** Gemini Notebook's web chat caps pasted prompts at
+~3,800 characters, and the `notebook_query` chat RPC rejects prompts over
+~1,000 tokens (`INVALID_ARGUMENT`, typically ~3,500–5,200 characters depending
+on Markdown/punctuation density). Keep chat prompts under **~3,500 characters**;
+for longer instructions or reference text, use `chat_configure` (up to 10,000
+chars) or add it via `source_add(source_type="text")`.
+
 **Collections (MCP only):** Native home-page collections group whole notebooks,
 separate from source labels. Use `collection_list`, `collection_create`,
 `collection_edit`, `collection_set_emoji`, and `collection_delete`. Editing
@@ -528,7 +535,7 @@ loop. Do not start a second comic just because the first is still generating.
 
 **Interactive Sites (`artifact_type="site"`):** Builds a standalone, self-contained HTML web application grounded in notebook sources (~2–5 minutes; 18+ Google accounts). **ALWAYS read [references/interactive-sites-guide.md](references/interactive-sites-guide.md) before creating or revising a site.**
 
-1. **Always guided:** Silently inspect sources first (`notebook_describe` + `notebook_get` / `source_list_drive(skip_freshness=True)` / targeted `notebook_query`), propose 3 creative notebook-specific concepts if open-ended, confirm audience/widgets/visual style/language in one turn, and write a rich, structured brief with bold art direction (avoid sterile flat/minimal prompts unless requested).
+1. **Always guided:** Silently inspect sources first (`notebook_describe` + `notebook_get` / `source_list_drive(skip_freshness=True)` / targeted `notebook_query`), propose 3 creative notebook-specific concepts if open-ended, confirm audience/widgets/visual style/language in one turn, and write a dense, structured brief (~1,800–3,500 chars by default so it stays under the ~3,800-char web chat paste limit; direct `studio_create` supports longer briefs up to 10,000+ chars when needed) with bold art direction (avoid sterile flat/minimal prompts unless requested).
 2. **Create directly via Studio:** `studio_create(notebook_id, artifact_type="site", focus_prompt="...", language="en", source_ids=..., confirm=True)` (CLI: `nlm site create <nb-id> --focus "..." --confirm`). Not available through `batch` or `pipeline`.
 3. **Download & QA:** Poll `studio_status` (or use `download_artifact(notebook_id, artifact_type="site", output_path="app.html", artifact_id=..., wait=True, wait_timeout=600)` / `nlm download site <nb-id> --id <id> -o app.html`). Spot-check facts and quiz keys against sources.
 4. **Revisions:** Sites **cannot be edited in place** — every call builds a new site from scratch and cannot see prior sites. Patch tiny fixes locally in the downloaded `.html`; for structural changes, read `custom_instructions` from `studio_status(notebook_id, artifact_id=<site-id>, include_details=True)` and send a **complete cumulative standalone brief**.

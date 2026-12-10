@@ -118,6 +118,19 @@ class TestQuery:
         assert "login" not in error.user_message.lower()
         assert "login" not in (error.hint or "").lower()
 
+    def test_invalid_argument_on_long_query_suggests_shortening_prompt(self, mock_client):
+        mock_client.query.side_effect = QueryRejectedError(3)
+        long_prompt = "Summarize these architectural notes. " * 120  # > 3,500 chars
+
+        with pytest.raises(ServiceError) as exc_info:
+            query(mock_client, "nb-123", long_prompt, source_ids=["src-1"])
+
+        error = exc_info.value
+        assert error.category == "invalid_argument"
+        assert "chat prompt limit" in error.user_message.lower()
+        assert "3,500" in (error.hint or "")
+        assert "source_add" in (error.hint or "")
+
     def test_source_ids_passed_through(self, mock_client):
         mock_client.query.return_value = {"answer": "ok"}
         query(mock_client, "nb-123", "question", source_ids=["src-1"])

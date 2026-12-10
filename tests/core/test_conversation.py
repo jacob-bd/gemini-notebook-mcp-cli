@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
+import httpx
 import pytest
 
 from notebooklm_tools.core.base import BaseClient
@@ -427,6 +428,11 @@ class TestDeleteChatHistory:
         )
 
 
+def _text_chunks(text):
+    """Supply a test body through httpx's text iterator."""
+    return httpx.Response(200, text=text).iter_text
+
+
 class TestQueryUsesServerConversationId:
     """Test that query() fetches server-side conversation ID when no ID is provided."""
 
@@ -440,15 +446,18 @@ class TestQueryUsesServerConversationId:
             patch.object(mixin, "get_conversation_id", return_value="server-conv-id"),
             patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class,
         ):
-            mock_response = mock_client_class.return_value.__enter__.return_value.post.return_value
-            mock_response.text = ")]}'\n100\n" + json.dumps(
-                [
+            mock_response = mock_client_class.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
+            mock_response.iter_text.side_effect = _text_chunks(
+                ")]}'\n100\n"
+                + json.dumps(
                     [
-                        "wrb.fr",
-                        None,
-                        json.dumps([["A long answer from the server.", None, [], None, [1]]]),
+                        [
+                            "wrb.fr",
+                            None,
+                            json.dumps([["A long answer from the server.", None, [], None, [1]]]),
+                        ]
                     ]
-                ]
+                )
             )
             mock_response.raise_for_status = lambda: None
 
@@ -472,15 +481,18 @@ class TestQueryUsesServerConversationId:
             patch.object(mixin, "get_conversation_id", return_value=None),
             patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class,
         ):
-            mock_response = mock_client_class.return_value.__enter__.return_value.post.return_value
-            mock_response.text = ")]}'\n100\n" + json.dumps(
-                [
+            mock_response = mock_client_class.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
+            mock_response.iter_text.side_effect = _text_chunks(
+                ")]}'\n100\n"
+                + json.dumps(
                     [
-                        "wrb.fr",
-                        None,
-                        json.dumps([["A long answer from the server.", None, [], None, [1]]]),
+                        [
+                            "wrb.fr",
+                            None,
+                            json.dumps([["A long answer from the server.", None, [], None, [1]]]),
+                        ]
                     ]
-                ]
+                )
             )
             mock_response.raise_for_status = lambda: None
 
@@ -497,15 +509,18 @@ class TestQueryUsesServerConversationId:
             patch.object(mixin, "get_conversation_id", side_effect=AssertionError),
             patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class,
         ):
-            mock_response = mock_client_class.return_value.__enter__.return_value.post.return_value
-            mock_response.text = ")]}'\n100\n" + json.dumps(
-                [
+            mock_response = mock_client_class.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
+            mock_response.iter_text.side_effect = _text_chunks(
+                ")]}'\n100\n"
+                + json.dumps(
                     [
-                        "wrb.fr",
-                        None,
-                        json.dumps([["A fresh answer.", None, [], None, [1]]]),
+                        [
+                            "wrb.fr",
+                            None,
+                            json.dumps([["A fresh answer.", None, [], None, [1]]]),
+                        ]
                     ]
-                ]
+                )
             )
             mock_response.raise_for_status = lambda: None
 
@@ -529,9 +544,12 @@ class TestQueryUsesServerConversationId:
             patch.object(mixin, "get_conversation_id", side_effect=AssertionError),
             patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class,
         ):
-            mock_response = mock_client_class.return_value.__enter__.return_value.post.return_value
-            mock_response.text = ")]}'\n100\n" + json.dumps(
-                [["wrb.fr", None, json.dumps([["An Enterprise answer.", None, [], None, [1]]])]]
+            mock_response = mock_client_class.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
+            mock_response.iter_text.side_effect = _text_chunks(
+                ")]}'\n100\n"
+                + json.dumps(
+                    [["wrb.fr", None, json.dumps([["An Enterprise answer.", None, [], None, [1]]])]]
+                )
             )
             mock_response.raise_for_status = lambda: None
 
@@ -552,9 +570,10 @@ class TestQueryUsesServerConversationId:
             patch("notebooklm_tools.core.conversation.time.monotonic", return_value=100.0),
             patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class,
         ):
-            mock_response = mock_client_class.return_value.__enter__.return_value.post.return_value
-            mock_response.text = ")]}'\n100\n" + json.dumps(
-                [["wrb.fr", None, json.dumps([["An answer.", None, [], None, [1]]])]]
+            mock_response = mock_client_class.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
+            mock_response.iter_text.side_effect = _text_chunks(
+                ")]}'\n100\n"
+                + json.dumps([["wrb.fr", None, json.dumps([["An answer.", None, [], None, [1]]])]])
             )
             mock_response.raise_for_status = lambda: None
 
@@ -578,11 +597,14 @@ class TestQueryUsesServerConversationId:
             patch.object(mixin, "get_conversation_id", return_value="server-conv-id"),
             patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class,
         ):
-            mock_post = mock_client_class.return_value.__enter__.return_value.post
-            mock_post.return_value.text = ")]}'\n100\n" + json.dumps(
-                [["wrb.fr", None, json.dumps([["A grounded answer.", None, [], None, [1]]])]]
+            mock_post = mock_client_class.return_value.__enter__.return_value.stream
+            mock_post.return_value.__enter__.return_value.iter_text.side_effect = _text_chunks(
+                ")]}'\n100\n"
+                + json.dumps(
+                    [["wrb.fr", None, json.dumps([["A grounded answer.", None, [], None, [1]]])]]
+                )
             )
-            mock_post.return_value.raise_for_status = lambda: None
+            mock_post.return_value.__enter__.return_value.raise_for_status = lambda: None
 
             mixin.query("nb-123", "What changed?", source_ids=["src-1", "src-2"])
 
@@ -613,11 +635,14 @@ class TestQueryUsesServerConversationId:
         mixin._enterprise_project_id = "project-123"
         mixin._location = "global"
         with patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class:
-            mock_post = mock_client_class.return_value.__enter__.return_value.post
-            mock_post.return_value.text = ")]}'\n100\n" + json.dumps(
-                [["wrb.fr", None, json.dumps([["Enterprise answer.", None, [], None, [1]]])]]
+            mock_post = mock_client_class.return_value.__enter__.return_value.stream
+            mock_post.return_value.__enter__.return_value.iter_text.side_effect = _text_chunks(
+                ")]}'\n100\n"
+                + json.dumps(
+                    [["wrb.fr", None, json.dumps([["Enterprise answer.", None, [], None, [1]]])]]
+                )
             )
-            mock_post.return_value.raise_for_status = lambda: None
+            mock_post.return_value.__enter__.return_value.raise_for_status = lambda: None
 
             mixin.query("nb-123", "Enterprise question?", source_ids=["src-1"])
 
@@ -630,6 +655,27 @@ class TestQueryUsesServerConversationId:
             "Enterprise question?",
             {"70000": "projects/project-123/locations/global/notebooks/nb-123"},
         ]
+
+
+@pytest.mark.parametrize("separator", ["\x85", "\u2028", "\u2029"])
+def test_query_preserves_unicode_separators_in_streamed_answer(separator):
+    answer = f"First paragraph.{separator}Second paragraph."
+    inner = json.dumps([[answer, None, [], None, [1]]], ensure_ascii=False)
+    frame = json.dumps([["wrb.fr", None, inner]], ensure_ascii=False).encode()
+    body = b")]}'\n" + str(len(frame)).encode() + b"\n" + frame
+
+    class ChunkedBody(httpx.SyncByteStream):
+        def __iter__(self):
+            for offset in range(0, len(body), 2):
+                yield body[offset : offset + 2]
+
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, stream=ChunkedBody()))
+    client = httpx.Client(transport=transport)
+    mixin = ConversationMixin(cookies={"test": "cookie"}, csrf_token="test")
+    with patch("notebooklm_tools.core.conversation._httpx.Client", return_value=client):
+        result = mixin.query("nb-123", "Hello?", source_ids=["src-1"], conversation_id="conv-1")
+
+    assert result["answer"] == answer
 
 
 class TestConversationMixinMethods:
@@ -692,6 +738,27 @@ class TestConversationMixinMethods:
 
         assert parsed_answer == answer_text
         assert citation_data == {}
+
+    def test_parse_query_response_accepts_streamed_lines(self):
+        """An iterable of lines (httpx iter_lines) parses the same as the full body."""
+        mixin = ConversationMixin(cookies={"test": "cookie"}, csrf_token="test")
+        parts = [")]}'", ""]
+        answer = ""
+        for i in range(6):
+            answer += f"Sentence {i}. "
+            text = answer if i % 2 else f"thinking {i}"
+            kind = 1 if i % 2 else 2
+            inner = json.dumps([[text, None, ["conv-1", "h", 1], None, [[], None, None, [], kind]]])
+            chunk = json.dumps([["wrb.fr", None, inner]])
+            parts += [str(len(chunk)), chunk]
+        body = "\n".join(parts)
+
+        from_text = mixin._parse_query_response(body)
+        from_lines = mixin._parse_query_response(iter(body.split("\n")))
+
+        assert from_lines == from_text
+        assert from_lines[0] == answer
+        assert from_lines[2] == "conv-1"
 
     def test_extract_answer_from_chunk_handles_invalid_json(self):
         """Test that _extract_answer_from_chunk handles invalid JSON."""

@@ -7,9 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-12-10
+
 ### Fixed
 
-- CLI and MCP notebook queries now process Google's response incrementally, reducing peak memory on long queries that repeatedly send the answer and source data ([#314](https://github.com/jacob-bd/gemini-notebook-mcp-cli/issues/314), [#424](https://github.com/jacob-bd/gemini-notebook-mcp-cli/issues/424)).
+- CLI and MCP notebook queries now process Google's response incrementally, reducing peak memory on long queries that repeatedly send the answer and source data. Thanks to [@shamulin-hamnoi](https://github.com/shamulin-hamnoi) for contributing the streaming fix ([#444](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/444), [#314](https://github.com/jacob-bd/gemini-notebook-mcp-cli/issues/314), [#424](https://github.com/jacob-bd/gemini-notebook-mcp-cli/issues/424)).
 
 ## [0.18.1] - 2026-12-10
 

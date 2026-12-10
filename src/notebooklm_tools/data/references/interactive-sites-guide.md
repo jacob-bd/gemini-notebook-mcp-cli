@@ -37,7 +37,12 @@ In **one compact, high-value turn** (never a 10-question interview):
 
 ## 2. Writing High-Impact, Detailed Site Specifications
 
-**Do NOT send a lazy 2-sentence prompt for an interactive site.** Gemini Notebook's Web Craft engine rewards **detailed, structured Markdown specifications** (typically 350–900 words) that define the exact content pillars, interactive mechanics, state rules, visual art direction, distractors/nuances, and synthesis layer.
+**Do NOT send a lazy 2-sentence prompt for an interactive site.** Gemini Notebook's Web Craft engine rewards **dense, structured Markdown specifications** that define the exact content pillars, interactive mechanics, state rules, visual art direction, distractors/nuances, and synthesis layer.
+
+> **Prompt Length & Surface Caps (Important!):**
+> - **Default target: ~1,800–3,500 characters (~300–550 words).** Dense bulleted specs outperform verbose prose and stay safely pasteable everywhere.
+> - **Web Chat UI & `notebook_query` limit:** Gemini Notebook's web chat box caps pasted prompts around **~3,800 characters**, and the chat RPC enforces a **~1,000-token** server limit (`INVALID_ARGUMENT` around ~3,500–5,200 characters depending on Markdown/punctuation density). **Whenever you draft a site prompt for a user to paste into Gemini Notebook chat, keep it strictly under ~3,500 characters.**
+> - **Direct Studio RPC (`studio_create(artifact_type="site")` / `nlm site create`):** Accepts much longer briefs (verified up to 10,000+ characters without truncation), so complex multi-group games or multi-module apps can exceed 3,800 characters when sent directly via MCP/CLI — still stay concise and never paste raw source prose.
 
 ### The 7-Section Power Spec Anatomy
 

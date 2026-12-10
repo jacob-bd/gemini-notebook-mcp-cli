@@ -69,7 +69,10 @@ _QUERY_REJECTION_METADATA: dict[int, dict[str, str | bool]] = {
 }
 
 
-def _query_rejected_service_error(error: QueryRejectedError) -> ServiceError:
+_CHAT_PROMPT_WARNING_CHARS = 3500
+
+
+def _query_rejected_service_error(error: QueryRejectedError, *, query_len: int = 0) -> ServiceError:
     """Map a provider query rejection to actionable, structured metadata."""
     metadata = _QUERY_REJECTION_METADATA.get(
         error.error_code,
@@ -94,10 +97,21 @@ def _query_rejected_service_error(error: QueryRejectedError) -> ServiceError:
         8: "Wait before retrying the query.",
         16: "Run 'nlm login' for the active profile.",
     }
+    user_message = messages.get(error.error_code, str(error))
+    hint = hints.get(error.error_code)
+    if error.error_code == 3 and query_len > _CHAT_PROMPT_WARNING_CHARS:
+        user_message = (
+            f"The query request was rejected (INVALID_ARGUMENT). Your prompt ({query_len:,} chars) "
+            "likely exceeded Gemini Notebook's chat prompt limit (~1,000 tokens / ~3,500–3,800 chars)."
+        )
+        hint = (
+            "Shorten the prompt below ~3,500 characters, split it into smaller questions, "
+            "or add large context as a text source via source_add(source_type='text')."
+        )
     return ServiceError(
         f"Query failed: {error}",
-        user_message=messages.get(error.error_code, str(error)),
-        hint=hints.get(error.error_code),
+        user_message=user_message,
+        hint=hint,
         debug_code=f"query_{category}",
         category=category,
         provider_code=error.error_code,
@@ -282,7 +296,7 @@ def query(
             **query_options,
         )
     except QueryRejectedError as e:
-        raise _query_rejected_service_error(e) from e
+        raise _query_rejected_service_error(e, query_len=len(query_text)) from e
     except ValidationError:
         raise
     except httpx.TimeoutException as e:

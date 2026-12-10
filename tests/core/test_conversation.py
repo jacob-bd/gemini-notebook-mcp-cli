@@ -427,6 +427,11 @@ class TestDeleteChatHistory:
         )
 
 
+def _lines(text):
+    """Mimic httpx Response.iter_lines() for a streamed query body."""
+    return lambda: iter(text.split("\n"))
+
+
 class TestQueryUsesServerConversationId:
     """Test that query() fetches server-side conversation ID when no ID is provided."""
 
@@ -440,15 +445,18 @@ class TestQueryUsesServerConversationId:
             patch.object(mixin, "get_conversation_id", return_value="server-conv-id"),
             patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class,
         ):
-            mock_response = mock_client_class.return_value.__enter__.return_value.post.return_value
-            mock_response.text = ")]}'\n100\n" + json.dumps(
-                [
+            mock_response = mock_client_class.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
+            mock_response.iter_lines.side_effect = _lines(
+                ")]}'\n100\n"
+                + json.dumps(
                     [
-                        "wrb.fr",
-                        None,
-                        json.dumps([["A long answer from the server.", None, [], None, [1]]]),
+                        [
+                            "wrb.fr",
+                            None,
+                            json.dumps([["A long answer from the server.", None, [], None, [1]]]),
+                        ]
                     ]
-                ]
+                )
             )
             mock_response.raise_for_status = lambda: None
 
@@ -472,15 +480,18 @@ class TestQueryUsesServerConversationId:
             patch.object(mixin, "get_conversation_id", return_value=None),
             patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class,
         ):
-            mock_response = mock_client_class.return_value.__enter__.return_value.post.return_value
-            mock_response.text = ")]}'\n100\n" + json.dumps(
-                [
+            mock_response = mock_client_class.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
+            mock_response.iter_lines.side_effect = _lines(
+                ")]}'\n100\n"
+                + json.dumps(
                     [
-                        "wrb.fr",
-                        None,
-                        json.dumps([["A long answer from the server.", None, [], None, [1]]]),
+                        [
+                            "wrb.fr",
+                            None,
+                            json.dumps([["A long answer from the server.", None, [], None, [1]]]),
+                        ]
                     ]
-                ]
+                )
             )
             mock_response.raise_for_status = lambda: None
 
@@ -497,15 +508,18 @@ class TestQueryUsesServerConversationId:
             patch.object(mixin, "get_conversation_id", side_effect=AssertionError),
             patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class,
         ):
-            mock_response = mock_client_class.return_value.__enter__.return_value.post.return_value
-            mock_response.text = ")]}'\n100\n" + json.dumps(
-                [
+            mock_response = mock_client_class.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
+            mock_response.iter_lines.side_effect = _lines(
+                ")]}'\n100\n"
+                + json.dumps(
                     [
-                        "wrb.fr",
-                        None,
-                        json.dumps([["A fresh answer.", None, [], None, [1]]]),
+                        [
+                            "wrb.fr",
+                            None,
+                            json.dumps([["A fresh answer.", None, [], None, [1]]]),
+                        ]
                     ]
-                ]
+                )
             )
             mock_response.raise_for_status = lambda: None
 
@@ -529,9 +543,12 @@ class TestQueryUsesServerConversationId:
             patch.object(mixin, "get_conversation_id", side_effect=AssertionError),
             patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class,
         ):
-            mock_response = mock_client_class.return_value.__enter__.return_value.post.return_value
-            mock_response.text = ")]}'\n100\n" + json.dumps(
-                [["wrb.fr", None, json.dumps([["An Enterprise answer.", None, [], None, [1]]])]]
+            mock_response = mock_client_class.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
+            mock_response.iter_lines.side_effect = _lines(
+                ")]}'\n100\n"
+                + json.dumps(
+                    [["wrb.fr", None, json.dumps([["An Enterprise answer.", None, [], None, [1]]])]]
+                )
             )
             mock_response.raise_for_status = lambda: None
 
@@ -552,9 +569,10 @@ class TestQueryUsesServerConversationId:
             patch("notebooklm_tools.core.conversation.time.monotonic", return_value=100.0),
             patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class,
         ):
-            mock_response = mock_client_class.return_value.__enter__.return_value.post.return_value
-            mock_response.text = ")]}'\n100\n" + json.dumps(
-                [["wrb.fr", None, json.dumps([["An answer.", None, [], None, [1]]])]]
+            mock_response = mock_client_class.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
+            mock_response.iter_lines.side_effect = _lines(
+                ")]}'\n100\n"
+                + json.dumps([["wrb.fr", None, json.dumps([["An answer.", None, [], None, [1]]])]])
             )
             mock_response.raise_for_status = lambda: None
 
@@ -578,11 +596,14 @@ class TestQueryUsesServerConversationId:
             patch.object(mixin, "get_conversation_id", return_value="server-conv-id"),
             patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class,
         ):
-            mock_post = mock_client_class.return_value.__enter__.return_value.post
-            mock_post.return_value.text = ")]}'\n100\n" + json.dumps(
-                [["wrb.fr", None, json.dumps([["A grounded answer.", None, [], None, [1]]])]]
+            mock_post = mock_client_class.return_value.__enter__.return_value.stream
+            mock_post.return_value.__enter__.return_value.iter_lines.side_effect = _lines(
+                ")]}'\n100\n"
+                + json.dumps(
+                    [["wrb.fr", None, json.dumps([["A grounded answer.", None, [], None, [1]]])]]
+                )
             )
-            mock_post.return_value.raise_for_status = lambda: None
+            mock_post.return_value.__enter__.return_value.raise_for_status = lambda: None
 
             mixin.query("nb-123", "What changed?", source_ids=["src-1", "src-2"])
 
@@ -613,11 +634,14 @@ class TestQueryUsesServerConversationId:
         mixin._enterprise_project_id = "project-123"
         mixin._location = "global"
         with patch("notebooklm_tools.core.conversation._httpx.Client") as mock_client_class:
-            mock_post = mock_client_class.return_value.__enter__.return_value.post
-            mock_post.return_value.text = ")]}'\n100\n" + json.dumps(
-                [["wrb.fr", None, json.dumps([["Enterprise answer.", None, [], None, [1]]])]]
+            mock_post = mock_client_class.return_value.__enter__.return_value.stream
+            mock_post.return_value.__enter__.return_value.iter_lines.side_effect = _lines(
+                ")]}'\n100\n"
+                + json.dumps(
+                    [["wrb.fr", None, json.dumps([["Enterprise answer.", None, [], None, [1]]])]]
+                )
             )
-            mock_post.return_value.raise_for_status = lambda: None
+            mock_post.return_value.__enter__.return_value.raise_for_status = lambda: None
 
             mixin.query("nb-123", "Enterprise question?", source_ids=["src-1"])
 
@@ -692,6 +716,27 @@ class TestConversationMixinMethods:
 
         assert parsed_answer == answer_text
         assert citation_data == {}
+
+    def test_parse_query_response_accepts_streamed_lines(self):
+        """An iterable of lines (httpx iter_lines) parses the same as the full body."""
+        mixin = ConversationMixin(cookies={"test": "cookie"}, csrf_token="test")
+        parts = [")]}'", ""]
+        answer = ""
+        for i in range(6):
+            answer += f"Sentence {i}. "
+            text = answer if i % 2 else f"thinking {i}"
+            kind = 1 if i % 2 else 2
+            inner = json.dumps([[text, None, ["conv-1", "h", 1], None, [[], None, None, [], kind]]])
+            chunk = json.dumps([["wrb.fr", None, inner]])
+            parts += [str(len(chunk)), chunk]
+        body = "\n".join(parts)
+
+        from_text = mixin._parse_query_response(body)
+        from_lines = mixin._parse_query_response(iter(body.split("\n")))
+
+        assert from_lines == from_text
+        assert from_lines[0] == answer
+        assert from_lines[2] == "conv-1"
 
     def test_extract_answer_from_chunk_handles_invalid_json(self):
         """Test that _extract_answer_from_chunk handles invalid JSON."""

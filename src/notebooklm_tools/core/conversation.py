@@ -10,6 +10,7 @@ import logging
 import os
 import time
 import urllib.parse
+from collections.abc import Iterable, Iterator
 from typing import Any, Protocol, cast
 
 import httpx as _httpx
@@ -19,6 +20,23 @@ from .data_types import ConversationTurn
 from .errors import NotebookLMError
 
 logger = logging.getLogger("notebooklm_mcp.api")
+
+
+def _debug_log_head(lines: Iterable[str], limit: int = 2000) -> Iterator[str]:
+    """Pass lines through, logging the first ``limit`` chars at DEBUG level."""
+    head: list[str] | None = [] if logger.isEnabledFor(logging.DEBUG) else None
+    size = 0
+    for line in lines:
+        if head is not None:
+            head.append(line[: limit - size])
+            size += len(head[-1]) + 1
+            if size >= limit:
+                logger.debug("Raw query response (first %d chars): %s", limit, "\n".join(head))
+                head = None
+        yield line
+    if head:
+        logger.debug("Raw query response (first %d chars): %s", limit, "\n".join(head))
+
 
 DEFAULT_QUERY_TIMEOUT = 120.0
 _MAX_CONVERSATION_TURN_PAGES = 50
@@ -622,16 +640,23 @@ class ConversationMixin(BaseClient):
         headers = {"Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"}
         if self._cdp_rpc_transport_enabled():
             response_text = self._post_form_via_cdp(url, body, request_timeout)
+
+            logger.debug("Raw query response (first 2000 chars): %s", response_text[:2000])
+
+            # Parse streaming response
+            answer_text, citation_data, server_conv_id = self._parse_query_response(response_text)
         else:
-            with _httpx.Client(timeout=request_timeout, cookies=cookies, headers=headers) as client:
-                response = client.post(url, content=body)
+            # Read the stream line by line: the endpoint repeats the whole answer
+            # and source snapshot in every frame, so the full body can reach ~1 GB
+            # (issues #314, #424). Only the current frame is kept in memory.
+            with (
+                _httpx.Client(timeout=request_timeout, cookies=cookies, headers=headers) as client,
+                client.stream("POST", url, content=body) as response,
+            ):
                 response.raise_for_status()
-                response_text = response.text
-
-        logger.debug("Raw query response (first 2000 chars): %s", response_text[:2000])
-
-        # Parse streaming response
-        answer_text, citation_data, server_conv_id = self._parse_query_response(response_text)
+                answer_text, citation_data, server_conv_id = self._parse_query_response(
+                    _debug_log_head(response.iter_lines())
+                )
 
         # If the server assigned a conversation ID in the response, use it.
         # This is the key mechanism for chat history persistence — the server
@@ -699,7 +724,9 @@ class ConversationMixin(BaseClient):
     # Response Parsing
     # =========================================================================
 
-    def _parse_query_response(self, response_text: str) -> tuple[str, dict[str, Any], str | None]:
+    def _parse_query_response(
+        self, response_text: str | Iterable[str]
+    ) -> tuple[str, dict[str, Any], str | None]:
         """Parse the streaming response from the query endpoint.
 
         The query endpoint returns a streaming response with multiple chunks.
@@ -714,12 +741,11 @@ class ConversationMixin(BaseClient):
             where server_conversation_id is the ID assigned by the NotebookLM
             backend (used for persistent chat history), or None if not found.
         """
-        # Remove anti-XSSI prefix
-        start_offset = 4 if response_text.startswith(")]}'") else 0
 
         def _iter_lines():
             """Yield response lines without materializing the full body."""
-            line_start = start_offset
+            # Remove anti-XSSI prefix
+            line_start = 4 if response_text.startswith(")]}'") else 0
             response_length = len(response_text)
             while line_start < response_length:
                 line_end = response_text.find("\n", line_start)
@@ -753,10 +779,10 @@ class ConversationMixin(BaseClient):
                     longest_thinking = text
 
         # Parse chunks - prioritize type 1 (answers) over type 2 (thinking)
-        lines = iter(_iter_lines())
+        lines = iter(_iter_lines()) if isinstance(response_text, str) else iter(response_text)
         for raw_line in lines:
             line = raw_line.strip()
-            if not line:
+            if not line or line == ")]}'":
                 continue
 
             # Try to parse as byte count (indicates next line is JSON)

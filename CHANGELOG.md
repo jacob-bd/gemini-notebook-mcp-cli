@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `query` / `notebook_query` now read the `GenerateFreeFormStreamed` response line by line (`client.stream` + `iter_lines`) instead of buffering `response.text`. Every streamed frame repeats the whole answer plus the source snapshot, so a long answer can produce a ~1 GB body that pushed `nlm` past 3 GB RSS; peak memory now stays at roughly one frame ([#314](https://github.com/jacob-bd/gemini-notebook-mcp-cli/issues/314), [#424](https://github.com/jacob-bd/gemini-notebook-mcp-cli/issues/424)).
+
 ## [0.18.0] - 2026-12-09
 
 ### Added

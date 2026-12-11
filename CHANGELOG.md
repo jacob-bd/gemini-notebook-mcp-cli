@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.2] - 2026-12-11
+
+### Changed
+
+- Hardened the bundled AI skill (`SKILL.md` and `references/studio-prompting-guide.md`) for comic creation and multi-page revisions:
+  - Prompt agents to confirm **comic length** (`one_page`, `medium` ~5 pages, or `long` ~12 pages) whenever the user has not already specified it, instead of silently defaulting to `medium`.
+  - Document Google's half-resolution comic revision behavior (`~756×1344` on revised pages vs. `1512×2688` on untouched pages), instructing agents to check per-page dimensions after revision, flag mismatched PDF page sizes, offer a uniform-page-size local PDF rebuild, and batch fixes into a single round (or regenerate fresh when most pages need edits).
+  - Instruct agents to offer post-approval cleanup of superseded revision drafts (`Title`, `Title (2)`, etc. — with explicit user confirmation before irreversible deletion) and renaming the final artifact to drop the `(2)`/`(3)` suffix.
+
 ## [0.19.1] - 2026-12-11
 
 ### Added

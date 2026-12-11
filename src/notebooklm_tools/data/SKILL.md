@@ -1,6 +1,6 @@
 ---
 name: nlm-skill
-version: "0.19.1"
+version: "0.19.2"
 description: 'Expert guide for the Gemini Notebook (formerly Google NotebookLM) CLI (`nlm`) and MCP server - interfaces for Gemini Notebook. Use this skill when users want to interact with Gemini Notebook programmatically, including: creating/managing notebooks, checking plan usage and quota windows, adding sources (URLs, YouTube, text, Google Drive), generating content (podcasts, reports, interactive reports, interactive sites/web apps, quizzes, flashcards, mind maps, slides, infographics, comics, videos, data tables), conducting research, chatting with sources, or automating Gemini Notebook workflows. Triggers on mentions of "nlm", "notebooklm", "Gemini Notebook", "plan usage", "quota", "podcast generation", "audio overview", "comic", "interactive site", "interactive app", "make me a site", "web app", "interactive report", "lesson report", "refactor document", "critique draft", or any Gemini Notebook-related automation task.'
 ---
 
@@ -498,8 +498,9 @@ contract.
 
 1. If the user names a specific use case or wants to optimize the comic, suggest a
    concrete creative direction (style, length, orientation, character/arc — see
-   `references/studio-prompting-guide.md`) or ask one focused clarifying question.
-   Then call `studio_create(notebook_id, artifact_type="comic", confirm=True, ...)`.
+   `references/studio-prompting-guide.md`). If the user did not specify a length
+   (`one_page`, `medium` ~5 pages, or `long` ~12 pages) or key creative details, confirm
+   them in one crisp message before calling `studio_create(notebook_id, artifact_type="comic", confirm=True, ...)`.
 2. Generation takes several minutes. Poll `studio_status` about once a minute until
    the comic goes `queued` → `completed` (or `failed`). Detailed status
    (`include_details=True` / CLI `--full`) includes `comic_url`, `comic_page_count`,
@@ -549,11 +550,23 @@ two-pass rule:
    - `add_pages=[{"after": 2, "instruction": "The seal waves goodbye"}]` (`after: 0` = new first page)
    - `delete_pages=[4]`
    - `page_order=[3, 1, 2]` lists every kept page in its new order
-4. **Verify the fixes visually:** Once the revised artifact completes, re-download ONLY
-   the revised page/slide numbers (`pages=[2]`) as images and inspect them visually (or
-   hand off to a vision model/user). Note: if you used `add_pages`, `delete_pages`, or
-   `page_order`, 1-based page numbers shift on the new artifact — pass the **post-edit**
-   page numbers to `pages=[...]`.
+4. **Verify fixes, check page sizes, and offer cleanup:** Once the revised artifact
+   completes, re-download ONLY the revised page/slide numbers (`pages=[2]`) as images
+   and inspect them visually (or hand off to a vision model/user). Note:
+   - If you used `add_pages`, `delete_pages`, or `page_order`, 1-based page numbers
+     shift on the new artifact — pass the **post-edit** page numbers to `pages=[...]`.
+   - **Half-resolution revision quirk (comics):** Google re-renders *only* revised comic
+     pages at half resolution (`~756×1344` vs. original `1512×2688`), leaving untouched
+     pages at full size. Check `width`/`height` across `pages` in
+     `studio_status(include_details=True)` — if a multi-page comic has mixed page sizes,
+     flag it to the user (Google's exported PDF will jump in zoom between pages) and
+     offer to rebuild a uniform-page-size PDF locally. Batch fixes into 1 round (or
+     regenerate fresh if most pages need edits) to preserve crisp lettering.
+   - **Post-approval cleanup:** Because each `studio_revise` creates a brand-new
+     artifact (`Title`, `Title (2)`, `Title (3)`), once the user signs off on the final
+     version, offer to delete the older superseded drafts (require explicit approval
+     before calling `studio_delete(..., confirm=True)`) and rename the final artifact to
+     drop the `(2)`/`(3)` suffix.
 
 CLI: `nlm comic revise <nb-id> <comic-id> --page '2 Make it night time' --add '2 ...' --delete 4 --order 3,1,2 --confirm`.
 Only a completed comic or slide deck can be revised.

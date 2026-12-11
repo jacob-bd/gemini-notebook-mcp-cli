@@ -1304,6 +1304,143 @@ async def _write_pdf(url, path, progress_callback=None):
     return path
 
 
+async def _write_png(url, path, progress_callback=None):
+    data = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + url.encode("utf-8")
+    Path(path).write_bytes(data)
+    if progress_callback:
+        progress_callback(len(data), len(data))
+    return path
+
+
+def _visual_pages(count: int = 3, prefix: str = "comic"):
+    return [
+        [
+            [f"https://lh3.googleusercontent.com/notebooklm/{prefix}_{i}", 2688, 1512],
+            f"Caption for {prefix} {i}",
+            f"PANEL {i}\nDetails",
+        ]
+        for i in range(1, count + 1)
+    ]
+
+
+def _comic_raw_with_pages(artifact_id="c-1", status=3, page_count=3):
+    entry = _comic_raw(artifact_id=artifact_id, status=status)
+    entry[38][2] = _visual_pages(page_count, "comic")
+    return entry
+
+
+def _slide_deck_raw_with_pages(artifact_id="s-1", status=3, page_count=3):
+    entry = [None] * 17
+    entry[0] = artifact_id
+    entry[1] = "Demo Deck"
+    entry[2] = DownloadMixin.STUDIO_TYPE_SLIDE_DECK
+    entry[4] = status
+    entry[16] = [
+        ["focus", "en", 2, 1],
+        "Demo Deck",
+        _visual_pages(page_count, "slide"),
+        "https://contribution.usercontent.google.com/download?id=pdf",
+        "https://contribution.usercontent.google.com/download?id=pptx",
+    ]
+    return entry
+
+
+class TestDownloadVisualPages:
+    async def test_comic_images_all_pages_to_directory(self, tmp_path):
+        mixin = _comic_mixin([_comic_raw_with_pages(page_count=3)])
+        mixin._download_url = AsyncMock(side_effect=_write_png)
+        out_dir = tmp_path / "comic_pages"
+
+        result = await mixin.download_comic_images("nb-1", str(out_dir))
+
+        assert result["path"] == str(out_dir)
+        assert result["page_count"] == 3
+        assert len(result["files"]) == 3
+        assert [Path(p).name for p in result["files"]] == [
+            "page_01.png",
+            "page_02.png",
+            "page_03.png",
+        ]
+        assert result["pages"][0]["width"] == 2688
+        assert result["pages"][0]["height"] == 1512
+        assert result["pages"][0]["caption"] == "Caption for comic 1"
+        for f in result["files"]:
+            assert Path(f).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+    async def test_comic_images_single_page_to_png_file(self, tmp_path):
+        mixin = _comic_mixin([_comic_raw_with_pages(page_count=3)])
+        mixin._download_url = AsyncMock(side_effect=_write_png)
+        out_file = tmp_path / "page2.png"
+
+        result = await mixin.download_comic_images("nb-1", str(out_file), pages=[2])
+
+        assert result["path"] == str(out_file)
+        assert result["files"] == [str(out_file)]
+        assert result["page_count"] == 3
+        assert result["pages"][0]["page"] == 2
+        assert b"comic_2" in out_file.read_bytes()
+
+    async def test_comic_images_multi_page_with_png_suffix_writes_siblings(self, tmp_path):
+        mixin = _comic_mixin([_comic_raw_with_pages(page_count=3)])
+        mixin._download_url = AsyncMock(side_effect=_write_png)
+        out_file = tmp_path / "review.png"
+
+        result = await mixin.download_comic_images("nb-1", str(out_file), pages=[1, 3])
+
+        assert result["path"] == str(tmp_path)
+        assert [Path(p).name for p in result["files"]] == [
+            "review_page_01.png",
+            "review_page_03.png",
+        ]
+
+    async def test_comic_images_out_of_range_raises_value_error(self, tmp_path):
+        mixin = _comic_mixin([_comic_raw_with_pages(page_count=3)])
+        mixin._download_url = AsyncMock(side_effect=_write_png)
+
+        with pytest.raises(ValueError, match="out of range"):
+            await mixin.download_comic_images("nb-1", str(tmp_path / "out"), pages=[4])
+
+    async def test_comic_images_non_image_rejected_and_cleans_up(self, tmp_path):
+        mixin = _comic_mixin([_comic_raw_with_pages(page_count=2)])
+        calls = 0
+
+        async def second_is_html(url, path, progress_callback=None):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return await _write_png(url, path, progress_callback)
+            Path(path).write_bytes(b"<!DOCTYPE html>login")
+            return path
+
+        mixin._download_url = AsyncMock(side_effect=second_is_html)
+        out_dir = tmp_path / "comic_pages"
+
+        with pytest.raises(ArtifactDownloadError, match="not an image"):
+            await mixin.download_comic_images("nb-1", str(out_dir))
+
+        assert list(out_dir.iterdir()) == []
+
+    async def test_comic_images_missing_pages_raises_parse_error(self, tmp_path):
+        mixin = _comic_mixin([_comic_raw()])  # empty pages []
+        with pytest.raises(ArtifactParseError, match="No page images"):
+            await mixin.download_comic_images("nb-1", str(tmp_path / "out"))
+
+    async def test_slide_deck_images_all_and_subset(self, tmp_path):
+        mixin = _comic_mixin([_slide_deck_raw_with_pages(page_count=4)])
+        mixin._download_url = AsyncMock(side_effect=_write_png)
+        out_dir = tmp_path / "slides_png"
+
+        result = await mixin.download_slide_deck_images("nb-1", str(out_dir), pages=[2, 4])
+
+        assert result["path"] == str(out_dir)
+        assert result["page_count"] == 4
+        assert [Path(p).name for p in result["files"]] == [
+            "slide_02.png",
+            "slide_04.png",
+        ]
+        assert [p["page"] for p in result["pages"]] == [2, 4]
+
+
 @pytest.mark.parametrize(
     ("side", "expected"),
     [

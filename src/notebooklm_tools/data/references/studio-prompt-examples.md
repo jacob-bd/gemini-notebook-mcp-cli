@@ -111,42 +111,102 @@ One row per [entity]. N/A if not in sources.
 
 ## Comic Prompts
 
-Revising a finished comic (only when the user asks for changes):
-```
-studio_revise(notebook_id="<id>", artifact_id="<comic-id>", confirm=True,
-  slide_instructions=[{"slide": 2, "instruction": "Change only [CHARACTER]'s coat to red. Keep other characters, text and layout the same."}],
-  add_pages=[{"after": 0, "instruction": "Cover titled [TITLE], showing [CHARACTER: hair, clothes] in the same art style."}])
+### Visual review & targeted revision loop (comics and slide decks)
+
+When the user asks you to review a generated comic or slide deck for hallucinations, typos, or visual slop:
+
+```python
+# 1. Download all pages/slides directly as PNGs (no PDF conversion needed)
+download_artifact(notebook_id="<id>", artifact_type="comic", output_path="comic_review", comic_format="png")
+# Or for slide decks:
+download_artifact(notebook_id="<id>", artifact_type="slide_deck", output_path="slides_review", slide_deck_format="png")
+
+# 2. Inspect the PNGs against sources, report issues by page/slide number, and on user approval revise:
+studio_revise(
+    notebook_id="<id>",
+    artifact_id="<comic-id>",
+    confirm=True,
+    slide_instructions=[
+        {"slide": 2, "instruction": "Fix speech bubble text to read '[EXACT TEXT]'. Change only [CHARACTER]'s coat to red; keep other characters and layout the same."}
+    ],
+    add_pages=[
+        {"after": 0, "instruction": "Cover titled '[TITLE]', showing [CHARACTER: fixed hair, clothes] in the same art style."}
+    ],
+)
+
+# 3. After the revised artifact completes, re-download ONLY the modified pages to verify:
+download_artifact(
+    notebook_id="<id>",
+    artifact_type="comic",
+    artifact_id="<revised-comic-id>",
+    output_path="comic_verify",
+    comic_format="png",
+    pages=[1, 3],
+    wait=True,
+    wait_timeout=1200,
+)
 ```
 
-Optional; see "Writing the comic prompt" in the prompting guide. Replace the brackets.
+Optional; see "Optimizing comics for a specific use case" and "Writing the comic prompt" in `studio-prompting-guide.md`. Replace the brackets.
 
 ### Fast track
 ```
 For [reader]. Tell [topic] as a short story with a clear problem and payoff.
-Use only uploaded sources.
+Short speech bubbles, one idea per panel. Use only uploaded sources.
 ```
 ```python
 studio_create(notebook_id="<id>", artifact_type="comic", focus_prompt="...", confirm=True)
 ```
 
-### Explain a concept (medium)
+### Explain a concept (default, medium, landscape)
 ```
-For curious beginners. Answer one question: [how/why X]. Lead: [name], [two visual traits],
-who gets it wrong first and works it out. One idea per panel, short bubbles.
+For curious beginners. Answer one question: [how/why X].
+Lead: [name], [2-3 fixed visual traits], who starts with a common misconception and works it out.
+Structure: misconception → 2-3 clear visual steps → "aha" payoff.
+One idea per panel, max 1-2 short sentences per speech bubble, crisp legible lettering.
 Last panel states the takeaway: "[one line]". Use only uploaded sources.
 ```
 
-### Process or onboarding (medium, portrait for phones)
+### Product / workflow showcase (default, medium, landscape)
 ```
-For new [role]. Follow [name], [two visual traits], through [process] on their first day.
-Show these steps in order: [step 1], [step 2], [step 3]. Keep these terms exactly: [terms].
-Friendly, practical, no sarcasm. Use only uploaded sources.
+For [audience, e.g. builders or prospects]. Show how [system/workflow] solves [pain point].
+Characters: [Lead A: visual traits] asks if [skeptical question]; [Lead B: visual traits] walks through the workflow.
+Show the exact gates/stages in order: [stage 1] → [stage 2] → [stage 3] → [outcome].
+Keep these exact names/terms: [terms]. Short speech bubbles, clear gutters, no crowded text blocks.
+Use only uploaded sources. Do not invent features or metrics.
 ```
 
-### Story retelling (long)
+### Process or onboarding (default or kawaii, medium, portrait for phones)
 ```
-Retell [events] as an adventure. Lead: [name], [two visual traits]. Open on the problem,
-build through [turning points], end on [payoff]. Mostly visual, little text.
+For new [role]. Follow [name], [2-3 fixed visual traits], through [process] on their first day.
+Show these steps in exact order: [step 1], [step 2], [step 3]. Keep these terms verbatim: [terms].
+Friendly, practical, no sarcasm. Short speech bubbles so it stays readable on mobile.
+Use only uploaded sources.
+```
+
+### Social / LinkedIn micro-strip (default or watercolor, one_page, portrait)
+```
+Single-page comic strip for [audience] sharing one sharp insight: [core insight].
+3-4 roomy panels: relatable hook → visual twist → concrete example → punchy takeaway "[quote]".
+Minimal text, bold visual contrast, zero filler. Use only uploaded sources.
+```
+
+### Story or case-study retelling (watercolor or fantasy, long, landscape)
+```
+Retell [events] as an engaging visual narrative. Lead: [name], [2-3 fixed visual traits].
+Arc: open on the core challenge → build through [turning points] → close on [payoff/lesson].
+Favor expressive visual action over narration boxes; keep speech bubbles brief and legible.
+Use only uploaded sources.
+```
+
+### Two-step script grounding (when exact beats and dialogue matter)
+```text
+# Step 1 (notebook_query): Draft a tight [N]-page comic script from the sources.
+# Specify per page: Panel 1..4 visual action, fixed character appearances, and short verbatim bubbles.
+# Step 2 (source_add): Save the approved script as a text source in the notebook.
+# Step 3 (studio_create): Pass source_ids=[script_source_id, ...] and a short focus_prompt:
+Follow the uploaded comic script page by page. Keep character appearances consistent across all pages,
+use the script's dialogue verbatim in clean speech bubbles, and do not invent extra scenes.
 ```
 
 ---

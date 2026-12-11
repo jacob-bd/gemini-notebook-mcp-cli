@@ -711,8 +711,7 @@ nlm comic create <notebook-id> [OPTIONS]
 | `--focus` | Focus text/topic (no `-f` short flag) | |
 | `--source-ids`, `-s` | Comma-separated source IDs | all sources |
 
-Download the PDF with `nlm download comic <notebook-id> --id <comic-id>` after
-`nlm studio status` shows it completed.
+Download the PDF with `nlm download comic <notebook-id> --id <comic-id>` or per-page PNG images with `nlm download comic <notebook-id> --id <comic-id> --format png [--pages 1,3-5]` after `nlm studio status` shows it completed.
 
 ### nlm site create
 

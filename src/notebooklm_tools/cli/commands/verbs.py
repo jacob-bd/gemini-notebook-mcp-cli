@@ -1081,7 +1081,10 @@ def download_all_verb(
         None, "--types", "-t", help="Comma-separated artifact types (default: all)"
     ),
     slide_format: str = typer.Option(
-        "pdf", "--slide-format", help="Slide deck format: pdf (default) or pptx"
+        "pdf", "--slide-format", help="Slide deck format: pdf (default), pptx, or png"
+    ),
+    comic_format: str = typer.Option(
+        "pdf", "--comic-format", help="Comic format: pdf (default) or png"
     ),
     interactive_format: str = typer.Option(
         "json", "--interactive-format", help="Quiz/flashcards format: json, markdown, or html"
@@ -1103,6 +1106,7 @@ def download_all_verb(
         output_dir=output_dir,
         types=types,
         slide_format=slide_format,
+        comic_format=comic_format,
         interactive_format=interactive_format,
         all_notebooks=all_notebooks,
         skip_existing=skip_existing,
@@ -1160,18 +1164,25 @@ def download_mindmap_verb(
 @download_app.command("slides")
 def download_slides_verb(
     notebook: str = typer.Argument(..., help="Notebook ID or alias"),
-    output: str | None = typer.Option(None, "--output", "-o", help="Output filename"),
+    output: str | None = typer.Option(None, "--output", "-o", help="Output path"),
     artifact_id: str | None = typer.Option(None, "--id", help="Specific artifact ID"),
     no_progress: bool = typer.Option(False, "--no-progress", help="Disable download progress bar"),
-    format: str = typer.Option("pdf", "--format", "-f", help="Format: pdf, pptx"),
+    format: str = typer.Option("pdf", "--format", "-f", help="Format: pdf, pptx, or png"),
+    pages: str | None = typer.Option(
+        None,
+        "--pages",
+        "-p",
+        help="Specific 1-based slide numbers or ranges for --format png (e.g. '1,3,5' or '2-4')",
+    ),
 ) -> None:
-    """Download slide deck."""
+    """Download slide deck (PDF, PPTX, or PNG images)."""
     download_slide_deck(
         notebook_id=notebook,
         output=output,
         artifact_id=artifact_id,
         no_progress=no_progress,
         format=format,
+        pages=pages,
     )
 
 
@@ -1191,13 +1202,25 @@ def download_infographic_verb(
 @download_app.command("comic")
 def download_comic_verb(
     notebook: str = typer.Argument(..., help="Notebook ID or alias"),
-    output: str | None = typer.Option(None, "--output", "-o", help="Output filename"),
+    output: str | None = typer.Option(None, "--output", "-o", help="Output path"),
     artifact_id: str | None = typer.Option(None, "--id", help="Specific artifact ID"),
     no_progress: bool = typer.Option(False, "--no-progress", help="Disable download progress bar"),
+    format: str = typer.Option("pdf", "--format", "-f", help="Format: pdf (default) or png"),
+    pages: str | None = typer.Option(
+        None,
+        "--pages",
+        "-p",
+        help="Specific 1-based page numbers or ranges for --format png (e.g. '2' or '1,3-5')",
+    ),
 ) -> None:
-    """Download comic (PDF)."""
+    """Download comic (PDF or PNG images)."""
     download_comic(
-        notebook_id=notebook, output=output, artifact_id=artifact_id, no_progress=no_progress
+        notebook_id=notebook,
+        output=output,
+        artifact_id=artifact_id,
+        no_progress=no_progress,
+        format=format,
+        pages=pages,
     )
 
 

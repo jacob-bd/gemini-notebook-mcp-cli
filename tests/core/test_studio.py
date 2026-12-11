@@ -827,6 +827,7 @@ class TestComicStatusAndExtraction:
             "video_url": None,
             "infographic_url": None,
             "slide_deck_url": None,
+            "slide_deck_page_count": None,
             "comic_url": None,
             "comic_page_count": None,
             "download_filename": None,

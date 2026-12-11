@@ -1,6 +1,6 @@
 ---
 name: nlm-skill
-version: "0.18.2"
+version: "0.19.0"
 description: 'Expert guide for the Gemini Notebook (formerly Google NotebookLM) CLI (`nlm`) and MCP server - interfaces for Gemini Notebook. Use this skill when users want to interact with Gemini Notebook programmatically, including: creating/managing notebooks, checking plan usage and quota windows, adding sources (URLs, YouTube, text, Google Drive), generating content (podcasts, reports, interactive reports, interactive sites/web apps, quizzes, flashcards, mind maps, slides, infographics, comics, videos, data tables), conducting research, chatting with sources, or automating Gemini Notebook workflows. Triggers on mentions of "nlm", "notebooklm", "Gemini Notebook", "plan usage", "quota", "podcast generation", "audio overview", "comic", "interactive site", "interactive app", "make me a site", "web app", "interactive report", "lesson report", "refactor document", "critique draft", or any Gemini Notebook-related automation task.'
 ---
 
@@ -496,32 +496,43 @@ contract.
 | Story direction | `focus_prompt` | `--focus` (no `-f`) | optional text, max 5000 characters |
 | Sources | `source_ids` | `--source-ids` / `-s` | all notebook sources if omitted |
 
-1. Ask the user for style, length and orientation if they did not say, then call
-   `studio_create(notebook_id, artifact_type="comic", confirm=True, ...)`.
+1. If the user names a specific use case or wants to optimize the comic, suggest a
+   concrete creative direction (style, length, orientation, character/arc — see
+   `references/studio-prompting-guide.md`) or ask one focused clarifying question.
+   Then call `studio_create(notebook_id, artifact_type="comic", confirm=True, ...)`.
 2. Generation takes several minutes. Poll `studio_status` about once a minute until
    the comic goes `queued` → `completed` (or `failed`). Detailed status includes
    `comic_url` and `comic_page_count`.
-3. Download the PDF with `download_artifact(artifact_type="comic",
-   output_path="comic.pdf", artifact_id=..., wait=True, wait_timeout=1200)` or
-   `nlm download comic <nb-id> --id <comic-id>`. Files are large (tens of MB).
+3. Download as PDF (`comic_format="pdf"`, default) or **per-page PNG images**
+   (`comic_format="png"`, optional `pages=[2, 4]`):
+   - PDF: `download_artifact(artifact_type="comic", output_path="comic.pdf", artifact_id=..., wait=True, wait_timeout=1200)` or `nlm download comic <nb-id> --id <comic-id>`.
+   - PNGs (best for AI visual review — no PDF conversion needed): `download_artifact(artifact_type="comic", output_path="comic_pages", comic_format="png", artifact_id=...)` or `nlm download comic <nb-id> --id <comic-id> --format png --pages 1,3`.
 
-For prompt advice, read "Writing the comic prompt" in
-references/studio-prompting-guide.md.
+For use-case presets, two-step script grounding, and prompt advice, read the Comic
+section in `references/studio-prompting-guide.md`.
 
-**Revising a comic:** `studio_revise(notebook_id, artifact_id, ..., confirm=True)`
-changes individual pages and creates a NEW comic; the original is unchanged. All
-page numbers start at 1 and refer to the current comic (`comic_page_count` in
-`studio_status`). Combine any of these in one call, which is cheaper than several:
+**Reviewing & revising comics or slide decks:** When a user asks you to review a
+generated comic or slide deck for hallucinations, typos, or visual slop:
 
-- `slide_instructions=[{"slide": 2, "instruction": "Make it night time"}]` changes a page
-- `add_pages=[{"after": 2, "instruction": "The seal waves goodbye"}]` (`after: 0` = new first page)
-- `delete_pages=[4]`
-- `page_order=[3, 1, 2]` lists every kept page in its new order
+1. Download the pages/slides directly as PNGs (`comic_format="png"` or
+   `slide_deck_format="png"`). Never convert a PDF to images first.
+2. Inspect the PNGs against the notebook sources, report issues by 1-based page/slide
+   number, and propose targeted fixes.
+3. On approval, call `studio_revise(notebook_id, artifact_id, ..., confirm=True)` to
+   fix only the affected pages/slides (creates a NEW artifact; the original is unchanged).
+   All page/slide numbers start at 1 (`comic_page_count` / `slide_deck_page_count` in
+   `studio_status`). For comics, combine any of these in one call:
+   - `slide_instructions=[{"slide": 2, "instruction": "Make it night time"}]` changes a page
+   - `add_pages=[{"after": 2, "instruction": "The seal waves goodbye"}]` (`after: 0` = new first page)
+   - `delete_pages=[4]`
+   - `page_order=[3, 1, 2]` lists every kept page in its new order
+4. Once the revised artifact completes, re-download ONLY the revised page/slide
+   numbers as PNGs (`pages=[2]`) to verify the fixes visually.
 
 CLI: `nlm comic revise <nb-id> <comic-id> --page '2 Make it night time' --add '2 ...' --delete 4 --order 3,1,2 --confirm`.
-Only a completed comic can be revised.
+Only a completed comic or slide deck can be revised.
 
-Limits: PDF only; not available through `batch` or `pipeline`; the title is generated by the service (rename it
+Limits: Comics are not available through `batch` or `pipeline`; the title is generated by the service (rename it
 afterwards if needed). Comic is rolled out per Google account: if creation is
 rejected, tell the user this account may not have Comic yet and do not retry in a
 loop. Do not start a second comic just because the first is still generating.
@@ -530,7 +541,8 @@ loop. Do not start a second comic just because the first is still generating.
 
 - Requires `artifact_id` (from `studio_status`) and `slide_instructions`
 - Creates a NEW artifact — the original is not modified
-- Slide numbers are 1-based (slide 1 = first slide)
+- Slide numbers are 1-based (slide 1 = first slide; check `slide_deck_page_count` in `studio_status`)
+- Download per-slide PNGs (`slide_deck_format="png"`, optional `pages`) before/after revising to inspect and verify fixes
 - Poll `studio_status` after calling to check when the new deck is ready
 
 **Interactive Sites (`artifact_type="site"`):** Builds a standalone, self-contained HTML web application grounded in notebook sources (~2–5 minutes; 18+ Google accounts). **ALWAYS read [references/interactive-sites-guide.md](references/interactive-sites-guide.md) before creating or revising a site.**
@@ -729,9 +741,11 @@ nlm download audio <nb-id> --output podcast.m4a   # AAC/MP4; .mp3 is rejected
 nlm download video <nb-id> --output video.mp4
 nlm download report <nb-id> --output report.md
 nlm download file <nb-id> --id <artifact-id> --output export.bin  # Generic type-10 file export
-nlm download slide-deck <nb-id> --output slides.pdf           # PDF (default)
-nlm download slide-deck <nb-id> --output slides.pptx --format pptx  # PPTX
-nlm download comic <nb-id> --output comic.pdf                    # Comic PDF (wait until generated)
+nlm download slide-deck <nb-id> --output slides.pdf                  # PDF (default)
+nlm download slide-deck <nb-id> --output slides.pptx --format pptx   # PPTX
+nlm download slide-deck <nb-id> --output slides_png --format png     # Per-slide PNGs (optional --pages 1,3-5)
+nlm download comic <nb-id> --output comic.pdf                        # Comic PDF (wait until generated)
+nlm download comic <nb-id> --output comic_pages --format png         # Per-page PNGs (optional --pages 2,4)
 nlm download site <nb-id> --output app.html                      # Interactive site (HTML)
 nlm download quiz <nb-id> --output quiz.html --format html    # Also: json, markdown
 nlm download all <nb-id> -d ./exports                          # Every completed artifact

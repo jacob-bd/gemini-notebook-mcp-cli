@@ -8,7 +8,7 @@ Internal API. See CLAUDE.md for full documentation.
 """
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from . import constants
@@ -337,6 +337,82 @@ class NotebookLMClient(
             artifact_id,
             progress_callback=progress_callback,
             file_format=file_format,
+        )
+
+    def download_slide_deck_images(  # type: ignore[override]
+        self,
+        notebook_id: str,
+        output_path: str,
+        artifact_id: str | None = None,
+        pages: Sequence[int] | None = None,
+        progress_callback: Callable[[int, int], None] | None = None,
+    ) -> dict[str, Any]:
+        """Download slide deck slides as PNG images via synchronous wrapper."""
+        return asyncio.run(
+            DownloadMixin.download_slide_deck_images(
+                self,
+                notebook_id,
+                output_path,
+                artifact_id,
+                pages=pages,
+                progress_callback=progress_callback,
+            )
+        )
+
+    async def download_slide_deck_images_async(
+        self,
+        notebook_id: str,
+        output_path: str,
+        artifact_id: str | None = None,
+        pages: Sequence[int] | None = None,
+        progress_callback: Callable[[int, int], None] | None = None,
+    ) -> dict[str, Any]:
+        """Download slide deck slides as PNG images asynchronously."""
+        return await DownloadMixin.download_slide_deck_images(
+            self,
+            notebook_id,
+            output_path,
+            artifact_id,
+            pages=pages,
+            progress_callback=progress_callback,
+        )
+
+    def download_comic_images(  # type: ignore[override]
+        self,
+        notebook_id: str,
+        output_path: str,
+        artifact_id: str | None = None,
+        pages: Sequence[int] | None = None,
+        progress_callback: Callable[[int, int], None] | None = None,
+    ) -> dict[str, Any]:
+        """Download comic pages as PNG images via synchronous wrapper."""
+        return asyncio.run(
+            DownloadMixin.download_comic_images(
+                self,
+                notebook_id,
+                output_path,
+                artifact_id,
+                pages=pages,
+                progress_callback=progress_callback,
+            )
+        )
+
+    async def download_comic_images_async(
+        self,
+        notebook_id: str,
+        output_path: str,
+        artifact_id: str | None = None,
+        pages: Sequence[int] | None = None,
+        progress_callback: Callable[[int, int], None] | None = None,
+    ) -> dict[str, Any]:
+        """Download comic pages as PNG images asynchronously."""
+        return await DownloadMixin.download_comic_images(
+            self,
+            notebook_id,
+            output_path,
+            artifact_id,
+            pages=pages,
+            progress_callback=progress_callback,
         )
 
     def download_quiz(  # type: ignore[override]

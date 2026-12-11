@@ -15,11 +15,13 @@ def download_artifact(
     artifact_id: str | None = None,
     output_format: str = "json",
     slide_deck_format: str = "pdf",
+    comic_format: str = "pdf",
+    pages: list[int] | str | None = None,
     wait: bool = False,
     wait_timeout: float = 180.0,
     poll_interval: float = 5.0,
 ) -> ResultDict:
-    """Download any NotebookLM artifact to a file.
+    """Download any NotebookLM artifact to a file (or directory of PNG images).
 
     Unified download tool replacing 9 separate download tools.
     Supports all artifact types: audio, video, report, mind_map, slide_deck,
@@ -32,7 +34,7 @@ def download_artifact(
             - video: Video Overview (MP4)
             - report: Report (Markdown)
             - mind_map: Mind Map (JSON)
-            - slide_deck: Slide Deck (PDF or PPTX)
+            - slide_deck: Slide Deck (PDF, PPTX, or per-slide PNG images via slide_deck_format="png")
             - infographic: Infographic (PNG)
             - data_table: Data Table (CSV)
             - data_table_xlsx: Data Table Excel export (XLSX)
@@ -41,29 +43,35 @@ def download_artifact(
               generate, so use wait=True with wait_timeout>=600 right after creating one.
             - quiz: Quiz (json|markdown|html)
             - flashcards: Flashcards (json|markdown|html)
-            - comic: Comic (PDF). Comics take 2-15 minutes to generate, so use
-              wait=True with wait_timeout>=1200 right after creating one.
-        output_path: Where to save the file, relative to the download
-            directory (e.g. "podcast.m4a" or "My Notebook/report.md").
-            Downloads are confined to that directory; a path outside it is
-            refused. It defaults to ~/Downloads/gemini-notebook and the
-            operator can move it with NOTEBOOKLM_DOWNLOAD_DIR. The saved
-            absolute path comes back in the result.
+            - comic: Comic (PDF, or per-page PNG images via comic_format="png"). Comics take
+              2-15 minutes to generate, so use wait=True with wait_timeout>=1200 right after creating one.
+        output_path: Where to save the file (or output directory for PNG page sets),
+            relative to the download directory (e.g. "podcast.m4a", "comic_pages",
+            or "comic_page_2.png"). Downloads are confined to that directory; a path
+            outside it is refused. It defaults to ~/Downloads/gemini-notebook and the
+            operator can move it with NOTEBOOKLM_DOWNLOAD_DIR. The saved absolute
+            path (and files/pages metadata for PNG downloads) comes back in the result.
         artifact_id: Optional specific artifact ID (uses latest if not provided)
         output_format: For quiz/flashcards only: json|markdown|html (default: json)
-        slide_deck_format: For slide_deck only: pdf (default) or pptx
+        slide_deck_format: For slide_deck only: pdf (default), pptx, or png
+        comic_format: For comic only: pdf (default) or png
+        pages: Optional 1-based page/slide numbers (e.g. [2, 4] or "2,4-5") to
+            download when comic_format="png" or slide_deck_format="png". Omit to
+            download all pages/slides.
         wait: Poll while the artifact download is still propagating
         wait_timeout: Service polling budget when ``wait`` is enabled; internal
             CDN retries and the file transfer can extend total wall time
         poll_interval: Seconds between readiness checks
 
     Returns:
-        dict with status and saved file path
+        dict with status and saved file path (plus files, page_count, and per-page
+        metadata when downloading comic or slide_deck as png)
 
     Example:
         download_artifact(notebook_id="abc123", artifact_type="audio", output_path="podcast.m4a")
-        download_artifact(notebook_id="abc123", artifact_type="quiz", output_path="quiz.html", output_format="html")
-        download_artifact(notebook_id="abc123", artifact_type="slide_deck", output_path="slides.pptx", slide_deck_format="pptx")
+        download_artifact(notebook_id="abc123", artifact_type="comic", output_path="comic_pages", comic_format="png")
+        download_artifact(notebook_id="abc123", artifact_type="comic", output_path="page2.png", comic_format="png", pages=[2])
+        download_artifact(notebook_id="abc123", artifact_type="slide_deck", output_path="slides_png", slide_deck_format="png", pages="1,4-5")
     """
     try:
         client = get_client()
@@ -76,6 +84,8 @@ def download_artifact(
                 artifact_id=artifact_id,
                 output_format=output_format,
                 slide_deck_format=slide_deck_format,
+                comic_format=comic_format,
+                pages=pages,
                 wait=wait,
                 wait_timeout=wait_timeout,
                 poll_interval=poll_interval,
@@ -101,6 +111,7 @@ def download_all_artifacts(
     artifact_types: list[str] | str | None = None,
     output_format: str = "json",
     slide_deck_format: str = "pdf",
+    comic_format: str = "pdf",
     all_notebooks: bool = False,
     skip_existing: bool = False,
 ) -> ResultDict:
@@ -109,9 +120,10 @@ def download_all_artifacts(
     Creates a subdirectory of output_dir named after each notebook title and
     saves every completed artifact there, named after its title with the
     type's default extension (report → .md, mind_map → .json, video → .mp4,
-    slide_deck → .pdf/.pptx, ...). Artifacts that are still generating or
-    failed are skipped and listed in the result. A failure on one artifact
-    (or one notebook in a sweep) does not stop the others.
+    slide_deck → .pdf/.pptx or PNG folder, comic → .pdf or PNG folder, ...).
+    Artifacts that are still generating or failed are skipped and listed in
+    the result. A failure on one artifact (or one notebook in a sweep) does
+    not stop the others.
 
     Args:
         notebook_id: Notebook UUID (omit when all_notebooks=True)
@@ -121,7 +133,8 @@ def download_all_artifacts(
         artifact_types: Restrict to these types, e.g. ["video", "slide_deck",
             "mind_map", "report"]. Default: all types.
         output_format: For quiz/flashcards only: json|markdown|html
-        slide_deck_format: For slide decks only: pdf (default) or pptx
+        slide_deck_format: For slide decks only: pdf (default), pptx, or png
+        comic_format: For comics only: pdf (default) or png
         all_notebooks: Sweep every notebook in the account instead of one
         skip_existing: Skip artifacts whose target file already exists —
             makes repeated runs incremental
@@ -146,6 +159,7 @@ def download_all_artifacts(
                     artifact_types=coerce_list(artifact_types),
                     output_format=output_format,
                     slide_deck_format=slide_deck_format,
+                    comic_format=comic_format,
                     skip_existing=skip_existing,
                     enforce_root=True,
                 )
@@ -159,6 +173,7 @@ def download_all_artifacts(
                     artifact_types=coerce_list(artifact_types),
                     output_format=output_format,
                     slide_deck_format=slide_deck_format,
+                    comic_format=comic_format,
                     skip_existing=skip_existing,
                     enforce_root=True,
                 )

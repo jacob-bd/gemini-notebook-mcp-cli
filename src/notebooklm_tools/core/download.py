@@ -8,7 +8,7 @@ import json
 import os
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -28,6 +28,19 @@ from .errors import (
 )
 from .studio import render_interactive_report_markdown
 from .utils import is_mind_map_json
+
+_IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp"})
+
+
+def _detect_image_extension(header: bytes) -> str | None:
+    """Return canonical image extension from magic bytes, or None if not an image."""
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if header.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WEBP":
+        return ".webp"
+    return None
 
 
 def _create_download_temp_path(output_file: Path) -> Path:
@@ -690,6 +703,233 @@ class DownloadMixin(BaseClient):
         except (IndexError, TypeError, AttributeError) as e:
             raise ArtifactParseError("infographic", details=str(e)) from e
 
+    def _select_slide_deck_target(
+        self,
+        notebook_id: str,
+        artifact_id: str | None = None,
+    ) -> list[Any]:
+        """Select a completed slide deck artifact payload."""
+        artifacts = self._list_raw(notebook_id)
+        decks = [
+            a
+            for a in artifacts
+            if isinstance(a, list) and len(a) > 5 and a[2] == self.STUDIO_TYPE_SLIDE_DECK
+        ]
+
+        if artifact_id:
+            target = next((a for a in decks if a[0] == artifact_id), None)
+            if target is None:
+                raise ArtifactNotReadyError("slide_deck", artifact_id)
+            if target[4] == 4:
+                raise ArtifactDownloadError("slide_deck", details="generation failed")
+            if target[4] != 3:
+                raise ArtifactNotReadyError("slide_deck", artifact_id)
+            return target
+
+        completed = [a for a in decks if a[4] == 3]
+        if completed:
+            return completed[0]
+        if any(a[4] == 4 for a in decks):
+            raise ArtifactDownloadError("slide_deck", details="generation failed")
+        raise ArtifactNotReadyError("slide_deck")
+
+    def _select_comic_target(
+        self,
+        notebook_id: str,
+        artifact_id: str | None = None,
+    ) -> list[Any]:
+        """Select a completed comic artifact payload."""
+        artifacts = self._list_raw(notebook_id)
+        comics = [
+            a
+            for a in artifacts
+            if isinstance(a, list) and len(a) > 5 and a[2] == self.STUDIO_TYPE_COMIC
+        ]
+
+        if artifact_id:
+            target = next((a for a in comics if a[0] == artifact_id), None)
+            if target is None:
+                raise ArtifactNotReadyError("comic", artifact_id)
+            if target[4] == 4:
+                raise ArtifactDownloadError("comic", details="generation failed")
+            if target[4] != 3:
+                raise ArtifactNotReadyError("comic", artifact_id)
+            return target
+
+        completed = [a for a in comics if a[4] == 3]
+        if completed:
+            return completed[0]
+        if any(a[4] == 4 for a in comics):
+            raise ArtifactDownloadError("comic", details="generation failed")
+        raise ArtifactNotReadyError("comic")
+
+    @staticmethod
+    def _extract_visual_pages(payload: Any, artifact_type: str) -> list[dict[str, Any]]:
+        """Extract per-page image metadata from a comic ([38]) or slide deck ([16]) payload.
+
+        Both layouts store pages at ``payload[2]`` as:
+          ``[[[image_url, width, height], caption, panel_or_slide_text], ...]``
+        """
+        if not isinstance(payload, list) or len(payload) <= 2 or not isinstance(payload[2], list):
+            raise ArtifactParseError(artifact_type, details="No page images found in metadata")
+
+        raw_pages = payload[2]
+        if not raw_pages:
+            raise ArtifactParseError(artifact_type, details="No page images found in metadata")
+
+        pages: list[dict[str, Any]] = []
+        for idx, entry in enumerate(raw_pages, start=1):
+            if not isinstance(entry, list) or not entry:
+                raise ArtifactParseError(
+                    artifact_type, details=f"Invalid page {idx} metadata structure"
+                )
+            media = entry[0]
+            if (
+                not isinstance(media, list)
+                or not media
+                or not isinstance(media[0], str)
+                or not media[0].startswith("http")
+            ):
+                raise ArtifactParseError(
+                    artifact_type, details=f"No image URL found for page {idx}"
+                )
+            width = media[1] if len(media) > 1 and isinstance(media[1], int) else None
+            height = media[2] if len(media) > 2 and isinstance(media[2], int) else None
+            caption = entry[1] if len(entry) > 1 and isinstance(entry[1], str) else None
+            pages.append(
+                {
+                    "page": idx,
+                    "url": media[0],
+                    "width": width,
+                    "height": height,
+                    "caption": caption,
+                }
+            )
+        return pages
+
+    async def _download_visual_pages(
+        self,
+        artifact_type: str,
+        label: str,
+        all_pages: list[dict[str, Any]],
+        output_path: str,
+        pages: Sequence[int] | None = None,
+        progress_callback: Callable[[int, int], None] | None = None,
+    ) -> dict[str, Any]:
+        """Download full-resolution page/slide images directly from Google's image URLs."""
+        total = len(all_pages)
+        if pages is not None:
+            selected: list[dict[str, Any]] = []
+            seen: set[int] = set()
+            for page_num in pages:
+                if (
+                    not isinstance(page_num, int)
+                    or isinstance(page_num, bool)
+                    or page_num < 1
+                    or page_num > total
+                ):
+                    raise ValueError(f"Requested {label} {page_num} is out of range (1-{total}).")
+                if page_num not in seen:
+                    seen.add(page_num)
+                    selected.append(all_pages[page_num - 1])
+            if not selected:
+                raise ValueError(f"At least one {label} number must be requested.")
+        else:
+            selected = all_pages
+
+        output_file = Path(output_path)
+        is_image_file_target = output_file.suffix.lower() in _IMAGE_EXTENSIONS
+        pad = max(2, len(str(total)))
+
+        if is_image_file_target and len(selected) == 1:
+            dest_dir = output_file.parent
+            primary_path = output_file
+            single_file_mode = True
+        elif is_image_file_target:
+            dest_dir = output_file.parent
+            primary_path = output_file.parent
+            single_file_mode = False
+        else:
+            dest_dir = output_file
+            primary_path = output_file
+            single_file_mode = False
+
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        staged_paths: list[Path] = []
+        staged_items: list[tuple[Path, Path, dict[str, Any]]] = []
+        completed_bytes = 0
+
+        try:
+            for item in selected:
+                page_num = item["page"]
+                staged = dest_dir / f".nlm-{label}-{page_num}.{uuid.uuid4().hex}.part"
+                staged_paths.append(staged)
+
+                page_cb: Callable[[int, int], None] | None = None
+                if progress_callback is not None:
+                    base_bytes = completed_bytes
+
+                    def _page_progress(
+                        current: int, total_bytes: int, _base: int = base_bytes
+                    ) -> None:
+                        progress_callback(
+                            _base + current,
+                            (_base + total_bytes) if total_bytes else 0,
+                        )
+
+                    page_cb = _page_progress
+
+                await self._download_url(item["url"], str(staged), page_cb)
+                with open(staged, "rb") as f:
+                    magic = f.read(12)
+                detected_ext = _detect_image_extension(magic)
+                if detected_ext is None:
+                    raise ArtifactDownloadError(
+                        artifact_type,
+                        details=(
+                            f"downloaded {label} {page_num} is not an image "
+                            f"(starts with {magic[:8]!r})"
+                        ),
+                    )
+                completed_bytes += staged.stat().st_size
+
+                if single_file_mode:
+                    final_target = output_file
+                elif is_image_file_target:
+                    final_target = (
+                        dest_dir / f"{output_file.stem}_{label}_{page_num:0{pad}d}{detected_ext}"
+                    )
+                else:
+                    final_target = dest_dir / f"{label}_{page_num:0{pad}d}{detected_ext}"
+
+                staged_items.append((staged, final_target, item))
+
+            saved_files: list[str] = []
+            page_records: list[dict[str, Any]] = []
+            for staged, final_target, item in staged_items:
+                os.replace(staged, final_target)
+                final_str = str(final_target)
+                saved_files.append(final_str)
+                page_records.append(
+                    {
+                        "page": item["page"],
+                        "path": final_str,
+                        "width": item["width"],
+                        "height": item["height"],
+                        "caption": item["caption"],
+                    }
+                )
+        finally:
+            for staged in staged_paths:
+                staged.unlink(missing_ok=True)
+
+        return {
+            "path": str(primary_path),
+            "files": saved_files,
+            "page_count": total,
+            "pages": page_records,
+        }
+
     async def download_slide_deck(
         self,
         notebook_id: str,
@@ -710,25 +950,7 @@ class DownloadMixin(BaseClient):
         Returns:
             The output path.
         """
-        artifacts = self._list_raw(notebook_id)
-
-        # Filter for completed slide decks (Type 8, Status 3)
-        candidates = []
-        for a in artifacts:
-            if isinstance(a, list) and len(a) > 5:  # noqa: SIM102
-                if a[2] == self.STUDIO_TYPE_SLIDE_DECK and a[4] == 3:
-                    candidates.append(a)
-
-        if not candidates:
-            raise ArtifactNotReadyError("slide_deck")
-
-        target = None
-        if artifact_id:
-            target = next((a for a in candidates if a[0] == artifact_id), None)
-            if not target:
-                raise ArtifactNotReadyError("slide_deck", artifact_id)
-        else:
-            target = candidates[0]
+        target = self._select_slide_deck_target(notebook_id, artifact_id)
 
         # Extract URL from target[16]: index 3 = PDF, index 4 = PPTX
         try:
@@ -753,6 +975,27 @@ class DownloadMixin(BaseClient):
 
         except (IndexError, TypeError, AttributeError) as e:
             raise ArtifactParseError("slide_deck", details=str(e)) from e
+
+    async def download_slide_deck_images(
+        self,
+        notebook_id: str,
+        output_path: str,
+        artifact_id: str | None = None,
+        pages: Sequence[int] | None = None,
+        progress_callback: Callable[[int, int], None] | None = None,
+    ) -> dict[str, Any]:
+        """Download Slide Deck slides directly as full-resolution PNG images."""
+        target = self._select_slide_deck_target(notebook_id, artifact_id)
+        payload = target[16] if len(target) > 16 else None
+        all_pages = self._extract_visual_pages(payload, "slide_deck")
+        return await self._download_visual_pages(
+            "slide_deck",
+            "slide",
+            all_pages,
+            output_path,
+            pages=pages,
+            progress_callback=progress_callback,
+        )
 
     async def download_comic(
         self,
@@ -781,29 +1024,7 @@ class DownloadMixin(BaseClient):
             ArtifactDownloadError: Generation failed, or the body is not a PDF.
             ArtifactParseError: The PDF URL is missing from the payload.
         """
-        artifacts = self._list_raw(notebook_id)
-        comics = [
-            a
-            for a in artifacts
-            if isinstance(a, list) and len(a) > 5 and a[2] == self.STUDIO_TYPE_COMIC
-        ]
-
-        if artifact_id:
-            target = next((a for a in comics if a[0] == artifact_id), None)
-            if target is None:
-                raise ArtifactNotReadyError("comic", artifact_id)
-            if target[4] == 4:
-                raise ArtifactDownloadError("comic", details="generation failed")
-            if target[4] != 3:
-                raise ArtifactNotReadyError("comic", artifact_id)
-        else:
-            completed = [a for a in comics if a[4] == 3]
-            if completed:
-                target = completed[0]
-            elif any(a[4] == 4 for a in comics):
-                raise ArtifactDownloadError("comic", details="generation failed")
-            else:
-                raise ArtifactNotReadyError("comic")
+        target = self._select_comic_target(notebook_id, artifact_id)
 
         try:
             payload = target[38] if len(target) > 38 else None
@@ -831,6 +1052,27 @@ class DownloadMixin(BaseClient):
             staged.unlink(missing_ok=True)
 
         return str(output_file)
+
+    async def download_comic_images(
+        self,
+        notebook_id: str,
+        output_path: str,
+        artifact_id: str | None = None,
+        pages: Sequence[int] | None = None,
+        progress_callback: Callable[[int, int], None] | None = None,
+    ) -> dict[str, Any]:
+        """Download Comic pages directly as full-resolution PNG images."""
+        target = self._select_comic_target(notebook_id, artifact_id)
+        payload = target[38] if len(target) > 38 else None
+        all_pages = self._extract_visual_pages(payload, "comic")
+        return await self._download_visual_pages(
+            "comic",
+            "page",
+            all_pages,
+            output_path,
+            pages=pages,
+            progress_callback=progress_callback,
+        )
 
     # =========================================================================
     # Text Artifact Downloads (Report, Mind Map, Data Table)

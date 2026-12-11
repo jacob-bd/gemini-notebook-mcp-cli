@@ -68,6 +68,7 @@ def test_single_notebook_success_routes_to_download_all():
         artifact_types=None,
         output_format="json",
         slide_deck_format="pdf",
+        comic_format="pdf",
         skip_existing=False,
         enforce_root=True,
     )
@@ -131,6 +132,7 @@ def test_all_notebooks_routes_to_sweep_and_coerces_types():
         artifact_types=["video", "report"],
         output_format="json",
         slide_deck_format="pdf",
+        comic_format="pdf",
         skip_existing=True,
         enforce_root=True,
     )
@@ -218,10 +220,65 @@ def test_download_artifact_forwards_readiness_options():
         artifact_id=None,
         output_format="json",
         slide_deck_format="pdf",
+        comic_format="pdf",
+        pages=None,
         enforce_root=True,
         wait=True,
         wait_timeout=9,
         poll_interval=0.5,
+    )
+
+
+def test_download_artifact_forwards_comic_png_and_pages():
+    mock_client = MagicMock()
+    service_result = {
+        "artifact_type": "comic",
+        "path": "/tmp/comic_pages",
+        "files": ["/tmp/comic_pages/page_02.png"],
+        "page_count": 5,
+        "pages": [
+            {
+                "page": 2,
+                "path": "/tmp/comic_pages/page_02.png",
+                "width": 2688,
+                "height": 1512,
+                "caption": "p2",
+            }
+        ],
+    }
+
+    with (
+        patch("notebooklm_tools.mcp.tools.downloads.get_client", return_value=mock_client),
+        patch(
+            "notebooklm_tools.mcp.tools.downloads.downloads_service.download_async",
+            new=AsyncMock(return_value=service_result),
+        ) as download_async,
+    ):
+        result = downloads.download_artifact(
+            notebook_id="nb-1",
+            artifact_type="comic",
+            output_path="comic_pages",
+            comic_format="png",
+            pages=[2],
+        )
+
+    assert result["status"] == "success"
+    assert result["files"] == ["/tmp/comic_pages/page_02.png"]
+    assert result["page_count"] == 5
+    download_async.assert_awaited_once_with(
+        mock_client,
+        "nb-1",
+        "comic",
+        "comic_pages",
+        artifact_id=None,
+        output_format="json",
+        slide_deck_format="pdf",
+        comic_format="png",
+        pages=[2],
+        enforce_root=True,
+        wait=False,
+        wait_timeout=180.0,
+        poll_interval=5.0,
     )
 
 

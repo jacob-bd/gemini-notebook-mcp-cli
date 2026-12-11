@@ -4,7 +4,7 @@
 
 **Audience:** AI agents (Claude Code, Cursor, Codex, etc.) invoking Studio on behalf of users.
 
-Research basis: Dec 2025 – Jun 2026 (Google Help, practitioner guides, community workflows).
+Research basis: Dec 2025 – Dec 2026 (Google Help, practitioner guides, community workflows).
 
 **Companion file:** [studio-prompt-examples.md](studio-prompt-examples.md) — fast-track minimal prompts + guided templates.
 
@@ -165,7 +165,8 @@ Use to validate output without bothering the user.
 |----------|------|---------------|
 | **Audio** | `studio_status=completed`; topic matches request | Regenerate with tighter scope or `source_ids` (report elements: see Precedence) |
 | **Video** | Completed; explainer/brief matches audience | Refine focus; cinematic: expect ~50% of beats honored (report elements: see Precedence) |
-| **Slides** | Narrative matches requested structure | `studio_revise` for fact/layout fixes; regen if wrong arc (report elements: see Precedence) |
+| **Slides** | Narrative matches requested structure | `studio_revise` for fact/layout fixes; download PNGs to inspect & verify fixes (report elements: see Precedence) |
+| **Comic** | `studio_status=completed`; panels grounded, text legible, characters consistent | Download PNGs (`comic_format="png"`) to visually inspect; `studio_revise` for specific page fixes, then re-download revised `pages` to verify |
 | **Infographic** | Key stats match sources (spot-check via chat) | Regen with explicit columns/layout; avoid `detailed` level (report elements: see Precedence) |
 | **Report** | Structure and claims source-grounded | Use Create Your Own with contradiction rules |
 | **Interactive report** | Sections match the requested arc; elements listed with statuses | See "Precedence for report elements": flag, never auto-regenerate |
@@ -278,12 +279,15 @@ A ~60-second, vertical "bite-sized overview" — like Cinematic, it has no visua
 
 **Fast-track prompt:** audience + structure arc + grounding anchor.
 
-**Iteration (`studio_revise`) — only when user wants fixes:**
-1. Fact fixes per slide **first** (revise does not re-read sources)
-2. Layout/cosmetic revisions
-3. Export PPTX; budget human polish for image-layer slides
+**Optimizing for a specific use case:** When the user names a specific use case or asks how to make a stronger deck (e.g. executive pitch, workshop training, YouTube visual backdrop, conference talk), suggest a tailored direction (format, length, slide arc, visual density/palette) and ask **at most one** focused clarifying question if audience, presentation mode (live talk vs read-ahead), or key takeaway is unclear.
 
-**Anti-patterns:** `presenter_slides` for handouts; revising to add new source data (regenerate instead).
+**Visual review & targeted revision (`studio_revise`) — when the user asks to review or fix:**
+1. Download individual slides directly as PNGs (`download_artifact(..., artifact_type="slide_deck", slide_deck_format="png")` or `nlm download slide-deck <nb-id> --format png`) — no PDF-to-image conversion needed. `studio_status` also reports `slide_deck_page_count`.
+2. Inspect each slide PNG against notebook sources for factual hallucinations, garbled text, overcrowded bullets, or off-arc slides. Report findings by 1-based slide number and propose concrete fixes.
+3. On user approval, run `studio_revise` on ONLY the affected slides (fix facts first — revise does not re-read sources — then layout/cosmetic polish).
+4. Once the revised deck completes, re-download ONLY the revised slide numbers (`pages=[4, 7]`) as PNGs to verify the fixes before exporting final PDF/PPTX.
+
+**Anti-patterns:** `presenter_slides` for handouts; revising to add new source data (regenerate instead); converting PDF to images when native PNG download is available.
 
 ---
 
@@ -291,45 +295,51 @@ A ~60-second, vertical "bite-sized overview" — like Cinematic, it has no visua
 
 **Parameters:** `comic_style`, `comic_length`, `orientation`, `focus_prompt`
 
-- `comic_style`: `default` (no style preset), `watercolor`, `kawaii`, `fantasy`
-- `comic_length`: `one_page` (quick story beat), `medium` (default), `long`
-- `orientation`: `landscape` or `portrait`. `square` is rejected for comics.
-- Output is a PDF. Generation takes about 2-15 minutes. Poll `studio_status`, then
-  download with `download_artifact(..., wait=True, wait_timeout=1200)`.
-- Comics are rolled out per Google account. If creation fails with a rollout
-  message, tell the user this account may not have Comic yet.
-- To fix one page, use `studio_revise` instead of regenerating the comic. Say what
-  to change on that page and what must stay the same (characters, style, text).
-  In testing, "change the raincoat to red" also recolored another character's
-  coat, so name the character ("only Mara's raincoat"). An added page may not
-  match the existing characters, so describe their appearance in its instruction.
+- `comic_style`: `default` (clean sequential comic — best lettering clarity), `watercolor` (warm/editorial/reflective), `kawaii` (playful/youth/friendly), `fantasy` (world-building/adventure/allegory)
+- `comic_length`: `one_page` (single beat / punchline / micro-explainer), `medium` (~5 pages, default — one concept or workflow story), `long` (~12 pages — multi-stage narrative or deep retelling)
+- `orientation`: `landscape` (desktop/slides/widescreen, 2688×1512 PNGs) or `portrait` (mobile/vertical scroll/social). `square` is rejected for comics.
+- **Downloads:** Supports **PDF** (`comic_format="pdf"`, default) and **native per-page PNGs** (`comic_format="png"` or `--format png`, with optional `pages=[2, 4]` / `--pages 2,4`). PNG downloads also return each page's caption and dimensions. Generation takes about 2–15 minutes; poll `studio_status` (returns `comic_url` and `comic_page_count`), then download with `wait=True, wait_timeout=1200`.
+- Comics are rolled out per Google account. If creation fails with a rollout message, tell the user this account may not have Comic yet.
 
-### Writing the comic prompt
+### Optimizing comics for a specific use case
 
-Comic launched 2026-12-08. Google has published no comic prompting guidance, so
-the advice below comes from a few test comics plus general image-prompting
-practice. Treat it as a starting point, not a documented rule.
+When the user asks to create a comic for a specific use case (or wants help making it great), **suggest a concrete creative direction** using the table below — and if key details are missing (audience, main character/protagonist, core takeaway, or where it will be shared), ask **one** crisp question before generating so the comic fits the channel and reader.
 
-A prompt is optional: with none, the comic follows the sources. When the user
-wants control, say these, in a few sentences:
+| Use case | Style | Length | Orientation | Story & panel strategy |
+|----------|-------|--------|-------------|------------------------|
+| **Concept / tech explainer** | `default` | `medium` | `landscape` | Curious lead has a misconception → tests/learns the mechanism → clear takeaway in final panel |
+| **Onboarding / SOP / process** | `default` or `kawaii` | `medium` | `portrait` (mobile) or `landscape` | New hire walks through numbered gates/steps in exact order; pin exact tool/step names |
+| **Product / workflow showcase** | `default` | `medium` | `landscape` | Show "before" chaos → introduce workflow/human-in-the-loop gates → visible "after" payoff |
+| **Social / LinkedIn strip** | `default` or `watercolor` | `one_page` | `portrait` | Single sharp hook, 3–4 roomy panels, minimal bubbles, punchy closing line |
+| **Story / history / case study** | `watercolor` or `fantasy` | `long` | `landscape` | Classic 3-act arc (inciting problem → turning points → resolution); favor visual action over narration |
+| **Kids / classroom learning** | `kawaii` or `watercolor` | `medium` | `portrait` | Expressive relatable protagonist, simple analogies, 1 short sentence per speech bubble |
 
-1. **Reader and goal:** "for new hires, so they remember the three escalation steps".
-2. **Lead character:** name plus two or three fixed visual traits ("Mara, yellow
-   raincoat, long braid"), which helps the character look the same across pages.
-3. **Story shape:** problem, attempt, turning point, payoff. For a concept, name
-   the question the comic answers and the takeaway on the last panel.
-4. **Tone:** warm, dry humor, suspense, no jokes.
-5. **Must-keep content:** exact terms, numbers, or a short closing line in quotes.
-6. **Text load:** "short speech bubbles, one idea per panel". Less text in the
-   image means fewer chances for lettering mistakes.
+### Writing the comic prompt (community & tested best practices)
 
-Do not repeat style, length or orientation in the prompt; set the parameters.
-Match scope to length: `one_page` for a single idea, `medium` (about 5 pages in
-tests) for one story or concept, `long` (about 12 pages) for several stages.
-Narrow `source_ids` when the notebook covers unrelated topics.
+A prompt is optional (with none, the comic summarizes the sources), but structured art direction dramatically cuts visual slop and lettering errors:
 
-Tell the user to proofread bubble text and check facts against the sources
-before sharing, and not to ask for real people as characters without consent.
+1. **Reader and goal:** Name who reads it and what they should walk away knowing ("for non-technical YouTube viewers, explaining why human review prevents AI slop").
+2. **Character consistency lock-in:** Give recurring characters a name plus 2–3 fixed visual markers ("Maya, curly dark hair, mustard cardigan, holding a tablet; Jacob, glasses, dark jacket"). Repeat exact names when revising.
+3. **Explicit story arc / beats:** State the sequence (problem → attempt/gates → turning point → payoff) and the closing panel's takeaway.
+4. **Two-step script grounding (high-control trick):** When exact beats, scene pacing, or dialogue matter, first use `notebook_query` to draft a tight page-by-page comic script (Panel 1, Panel 2, visual action, short verbatim bubbles), review it with the user, add that approved script as a text source (`source_add`), and scope `source_ids` to it (plus key reference sources) when calling `studio_create`.
+5. **Short bubbles & clean gutters:** Explicitly ask for "short speech bubbles (max 1–2 short sentences), one idea per panel, crisp legible lettering". Heavily stylized art (`watercolor`, `kawaii`) can blur dense text, so keep dialogue lean.
+6. **Must-keep content & grounding:** Quote exact product names, metrics, or closing lines, and end with `Use only uploaded sources. Do not invent facts, names, or steps not in the sources.`
+
+Do not repeat `comic_style`, `comic_length`, or `orientation` prose in the prompt when the parameters already set them. Narrow `source_ids` when the notebook mixes unrelated topics. Remind the user not to depict real people without consent.
+
+### Visual review & targeted revision loop (comics & slide decks)
+
+When the user asks you to **review** a generated comic or slide deck for hallucinations, slop, spelling errors, or visual issues:
+
+1. **Download native PNGs:** Call `download_artifact(notebook_id, artifact_type="comic", output_path="comic_review", comic_format="png")` (or `artifact_type="slide_deck", slide_deck_format="png"`). Never convert a PDF to images when PNG download works directly.
+2. **Inspect every page/slide:** View each PNG and check against the notebook sources for:
+   - Factual hallucinations or invented claims/numbers
+   - Garbled, misspelled, or cut-off speech-bubble / slide text
+   - Character inconsistency (wrong clothes, hair, or swapped labels) or visual slop (extra limbs, nonsensical UI/charts, crowded panels)
+   - Missing steps or broken narrative continuity
+3. **Report & propose targeted fixes:** List issues by 1-based page/slide number and suggest exact revision instructions. Ask the user which fixes to apply.
+4. **Revise only what needs fixing:** Call `studio_revise(..., confirm=True)` in one batched call (`slide_instructions`, plus `add_pages` / `delete_pages` / `page_order` for comics). Name characters and specify what must stay unchanged (e.g. "Change only Mara's raincoat to red; keep other characters, text, and panel layout the same" — unnamed color edits can bleed onto other characters; added pages should restate character visual traits).
+5. **Verify the fixes visually:** Once the revised artifact completes, download **only the changed page/slide numbers** as PNGs (`pages=[2, 4]`) and inspect them to confirm the fix landed cleanly without introducing new defects.
 
 ---
 
@@ -491,7 +501,8 @@ Wait with `report(action="elements", wait_for=[ids], include_content=True)`. Rev
 | **Exam stack** | Study Guide → quiz → flashcards |
 | **Research to visual** | deep research import → slides → infographic |
 | **Messy PDF cleanup** | audio on PDF → re-add as source → infographic |
-| **Slide polish** | generate → `studio_revise` (facts) → export PPTX |
+| **Slide polish** | generate → download PNGs (`slide_deck_format="png"`) → visual QA → `studio_revise` → verify revised `pages` → export PPTX/PDF |
+| **Comic QA loop** | (optional) draft script source → `studio_create(comic)` → download PNGs (`comic_format="png"`) → inspect for slop/typos → `studio_revise` → verify revised `pages` → download final PDF |
 | **Lesson package** | Interactive report → generate infographic/quiz/flashcards elements → download report .md + element exports |
 
 ---
@@ -502,7 +513,7 @@ Wait with `report(action="elements", wait_for=[ids], include_content=True)`. Rev
 |------|--------|
 | `studio_status=failed` | Report error; suggest narrower sources or refined prompt |
 | User dissatisfied | Offer one regen with refined prompt or slide revise |
-| Slides need fixes | `studio_revise` — one change class per instruction |
+| Slides / comics need fixes | Download PNGs first to pinpoint issues → `studio_revise` (one change class per instruction) → re-download revised `pages` as PNG to verify |
 | Cinematic near-miss | Download → re-upload as source → regenerate (unofficial) |
 | Success | Done — do not proactively suggest iteration |
 

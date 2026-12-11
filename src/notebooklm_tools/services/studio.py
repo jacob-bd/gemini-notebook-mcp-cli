@@ -136,6 +136,7 @@ class ArtifactInfo(TypedDict, total=False):
     video_url: str | None
     infographic_url: str | None
     slide_deck_url: str | None
+    slide_deck_page_count: int | None
     comic_url: str | None
     comic_page_count: int | None
     report_content: str | None
@@ -993,6 +994,10 @@ def get_studio_status(
             "slide_deck_url": raw_artifact.get("slide_deck_url")
             if isinstance(raw_artifact.get("slide_deck_url"), str)
             or raw_artifact.get("slide_deck_url") is None
+            else None,
+            "slide_deck_page_count": raw_artifact.get("slide_deck_page_count")
+            if isinstance(raw_artifact.get("slide_deck_page_count"), int)
+            or raw_artifact.get("slide_deck_page_count") is None
             else None,
             "comic_url": raw_artifact.get("comic_url")
             if isinstance(raw_artifact.get("comic_url"), str)

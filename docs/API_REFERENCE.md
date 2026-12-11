@@ -1085,8 +1085,11 @@ artifact[38] = [comic_options, title, pages, pdf_url]
   [38][3]  pdf_url: contribution.usercontent.google.com/download?...          (PDF, populated when complete)
 ```
 
-- Page image URLs are `lh3.googleusercontent.com` links (2688x1512 observed).
-  They are not downloaded in v1; `comic_page_count` is `len([38][2])`.
+- Page image URLs are `lh3.googleusercontent.com` links (2688x1512 observed for comics;
+  slide decks use the exact same `[16][2]` layout at 1376x768). Both `download_comic_images`
+  and `download_slide_deck_images` fetch these native PNGs directly (all pages or a 1-based
+  subset), validating image magic bytes before writing. `comic_page_count` is `len([38][2])`
+  and `slide_deck_page_count` is `len([16][2])`.
 - `download_comic` fetches `[38][3]` and checks the first bytes are `%PDF`
   before writing, so a login page or other HTML body never lands as `.pdf`.
   The live capture downloaded a 26 MB PDF (`%PDF-1.4`) through the HTTP helper.

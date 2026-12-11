@@ -434,11 +434,19 @@ def test_download_comic_verb_delegates_to_download_comic(runner):
     from notebooklm_tools.cli.commands.verbs import download_app
 
     with patch("notebooklm_tools.cli.commands.verbs.download_comic") as download_comic:
-        result = runner.invoke(download_app, ["comic", "nb-1", "--id", "c-1", "--no-progress"])
+        result = runner.invoke(
+            download_app,
+            ["comic", "nb-1", "--id", "c-1", "--format", "png", "--pages", "2,4", "--no-progress"],
+        )
 
     assert result.exit_code == 0, result.output
     download_comic.assert_called_once_with(
-        notebook_id="nb-1", output=None, artifact_id="c-1", no_progress=True
+        notebook_id="nb-1",
+        output=None,
+        artifact_id="c-1",
+        no_progress=True,
+        format="png",
+        pages="2,4",
     )
 
 
@@ -450,8 +458,47 @@ def test_download_comic_uses_pdf_default_filename(runner):
 
     assert result.exit_code == 0, result.output
     streaming.assert_called_once_with(
-        "nb-1", "comic", None, None, True, "comic.pdf", "Downloading comic"
+        "nb-1",
+        "comic",
+        None,
+        None,
+        True,
+        "comic.pdf",
+        "Downloading comic",
+        comic_format="pdf",
+        pages=None,
     )
+
+
+def test_download_comic_png_default_dir_and_pages(runner):
+    from notebooklm_tools.cli.commands.download import app as download_cli
+
+    with patch("notebooklm_tools.cli.commands.download._streaming_download") as streaming:
+        result = runner.invoke(
+            download_cli, ["comic", "nb-1", "--format", "png", "--pages", "2-3", "--no-progress"]
+        )
+
+    assert result.exit_code == 0, result.output
+    streaming.assert_called_once_with(
+        "nb-1",
+        "comic",
+        None,
+        None,
+        True,
+        "comic_pages",
+        "Downloading comic",
+        comic_format="png",
+        pages="2-3",
+    )
+
+
+def test_download_comic_rejects_pages_without_png(runner):
+    from notebooklm_tools.cli.commands.download import app as download_cli
+
+    result = runner.invoke(download_cli, ["comic", "nb-1", "--pages", "1"])
+
+    assert result.exit_code != 0
+    assert "--pages is only supported with --format png" in result.output
 
 
 def test_comic_revise_passes_page_changes(runner):

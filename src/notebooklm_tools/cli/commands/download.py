@@ -64,6 +64,8 @@ def _streaming_download(
     default_suffix: str,
     description: str,
     slide_deck_format: str = "pdf",
+    comic_format: str = "pdf",
+    pages: str | None = None,
 ) -> None:
     """Common pattern for streaming (async with progress) downloads."""
     notebook_id = get_alias_manager().resolve(notebook_id)
@@ -73,7 +75,7 @@ def _streaming_download(
     path = output or f"{notebook_id}_{default_suffix}"
 
     try:
-        saved = _download_with_progress(
+        result = _download_with_progress(
             lambda cb: asyncio.run(
                 downloads_service.download_async(
                     client,
@@ -83,12 +85,26 @@ def _streaming_download(
                     artifact_id=artifact_id,
                     progress_callback=cb,
                     slide_deck_format=slide_deck_format,
+                    comic_format=comic_format,
+                    pages=pages,
                 )
-            )["path"],
+            ),
             description,
             show_progress=not no_progress,
         )
-        console.print(f"[green]✓[/green] Downloaded {artifact_type.replace('_', ' ')} to: {saved}")
+        saved = result["path"]
+        files = result.get("files")
+        if files:
+            unit = "slide" if artifact_type == "slide_deck" else "page"
+            plural = "" if len(files) == 1 else "s"
+            console.print(
+                f"[green]✓[/green] Downloaded {len(files)} {artifact_type.replace('_', ' ')} "
+                f"{unit}{plural} (PNG) to: {saved}"
+            )
+        else:
+            console.print(
+                f"[green]✓[/green] Downloaded {artifact_type.replace('_', ' ')} to: {saved}"
+            )
     except ArtifactNotReadyError:
         err_console.print(
             f"[red]Error:[/red] {description.replace('Downloading ', '').title()} is not ready or does not exist."
@@ -256,7 +272,10 @@ def download_all_cmd(
         help="Comma-separated artifact types (default: all). Example: video,slide_deck,mind_map,report,site,comic",
     ),
     slide_format: str = typer.Option(
-        "pdf", "--slide-format", help="Slide deck format: pdf (default) or pptx"
+        "pdf", "--slide-format", help="Slide deck format: pdf (default), pptx, or png"
+    ),
+    comic_format: str = typer.Option(
+        "pdf", "--comic-format", help="Comic format: pdf (default) or png"
     ),
     interactive_format: str = typer.Option(
         "json", "--interactive-format", help="Quiz/flashcards format: json, markdown, or html"
@@ -294,6 +313,7 @@ def download_all_cmd(
             "artifact_types": artifact_types,
             "output_format": interactive_format,
             "slide_deck_format": slide_format.lower(),
+            "comic_format": comic_format.lower(),
             "skip_existing": skip_existing,
             "progress_factory": progress_factory,
         }
@@ -397,18 +417,32 @@ def download_video(
 def download_slide_deck(
     notebook_id: str = typer.Argument(..., help="Notebook ID"),
     output: str | None = typer.Option(
-        None, "--output", "-o", help="Output path (default: ./{notebook_id}_slides.{ext})"
+        None,
+        "--output",
+        "-o",
+        help="Output file path (or directory for --format png)",
     ),
     artifact_id: str | None = typer.Option(None, "--id", help="Specific artifact ID"),
     no_progress: bool = typer.Option(False, "--no-progress", help="Disable download progress bar"),
-    format: str = typer.Option("pdf", "--format", "-f", help="File format: pdf (default) or pptx"),
+    format: str = typer.Option(
+        "pdf", "--format", "-f", help="File format: pdf (default), pptx, or png"
+    ),
+    pages: str | None = typer.Option(
+        None,
+        "--pages",
+        "-p",
+        help="Specific 1-based slide numbers or ranges for --format png (e.g. '1,3,5' or '2-4')",
+    ),
 ):
-    """Download Slide Deck (PDF or PPTX)."""
+    """Download Slide Deck (PDF, PPTX, or per-slide PNG images)."""
     fmt = format.lower()
-    if fmt not in ("pdf", "pptx"):
-        err_console.print("[red]Error:[/red] --format must be 'pdf' or 'pptx'")
+    if fmt not in downloads_service.VALID_SLIDE_DECK_FORMATS:
+        err_console.print("[red]Error:[/red] --format must be 'pdf', 'pptx', or 'png'")
         raise typer.Exit(1)
-    default_suffix = f"slides.{fmt}"
+    if pages is not None and fmt != "png":
+        err_console.print("[red]Error:[/red] --pages is only supported with --format png")
+        raise typer.Exit(1)
+    default_suffix = "slides_pages" if fmt == "png" else f"slides.{fmt}"
     _streaming_download(
         notebook_id,
         "slide_deck",
@@ -418,6 +452,7 @@ def download_slide_deck(
         default_suffix,
         "Downloading slide deck",
         slide_deck_format=fmt,
+        pages=pages,
     )
 
 
@@ -446,20 +481,40 @@ def download_infographic(
 def download_comic(
     notebook_id: str = typer.Argument(..., help="Notebook ID"),
     output: str | None = typer.Option(
-        None, "--output", "-o", help="Output path (default: ./{notebook_id}_comic.pdf)"
+        None,
+        "--output",
+        "-o",
+        help="Output file path (default: ./{notebook_id}_comic.pdf, or directory for --format png)",
     ),
     artifact_id: str | None = typer.Option(None, "--id", help="Specific artifact ID"),
     no_progress: bool = typer.Option(False, "--no-progress", help="Disable download progress bar"),
+    format: str = typer.Option("pdf", "--format", "-f", help="File format: pdf (default) or png"),
+    pages: str | None = typer.Option(
+        None,
+        "--pages",
+        "-p",
+        help="Specific 1-based page numbers or ranges for --format png (e.g. '2' or '1,3-5')",
+    ),
 ):
-    """Download Comic (PDF). Comics take 2-15 minutes to generate."""
+    """Download Comic (PDF or per-page PNG images). Comics take 2-15 minutes to generate."""
+    fmt = format.lower()
+    if fmt not in downloads_service.VALID_COMIC_FORMATS:
+        err_console.print("[red]Error:[/red] --format must be 'pdf' or 'png'")
+        raise typer.Exit(1)
+    if pages is not None and fmt != "png":
+        err_console.print("[red]Error:[/red] --pages is only supported with --format png")
+        raise typer.Exit(1)
+    default_suffix = "comic_pages" if fmt == "png" else "comic.pdf"
     _streaming_download(
         notebook_id,
         "comic",
         output,
         artifact_id,
         no_progress,
-        "comic.pdf",
+        default_suffix,
         "Downloading comic",
+        comic_format=fmt,
+        pages=pages,
     )
 
 

@@ -313,6 +313,7 @@ class JsonFormatter(Formatter):
         "video_url",
         "infographic_url",
         "slide_deck_url",
+        "slide_deck_page_count",
         "comic_url",
         "comic_page_count",
         "report_content",

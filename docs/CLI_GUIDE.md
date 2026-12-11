@@ -194,8 +194,12 @@ nlm download video <notebook> --id <artifact-id> --output video.mp4
 nlm download report <notebook> --id <artifact-id> --output report.md
 nlm download mind-map <notebook> --id <artifact-id> --output mindmap.json
 nlm download slide-deck <notebook> --id <artifact-id> --output slides.pdf
+nlm download slide-deck <notebook> --id <artifact-id> --format png --output slides_png
+nlm download slide-deck <notebook> --id <artifact-id> --format png --pages 1,3-5 --output slides_png
 nlm download infographic <notebook> --id <artifact-id> --output infographic.png
 nlm download comic <notebook> --id <artifact-id> --output comic.pdf
+nlm download comic <notebook> --id <artifact-id> --format png --output comic_pages
+nlm download comic <notebook> --id <artifact-id> --format png --pages 2 --output page2.png
 nlm download site <notebook> --id <artifact-id> --output app.html
 nlm download data-table <notebook> --id <artifact-id> --output data.csv
 

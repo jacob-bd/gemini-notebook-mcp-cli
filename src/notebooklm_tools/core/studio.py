@@ -429,11 +429,15 @@ class StudioMixin(BaseClient):
                             if isinstance(url, str) and url.startswith("http"):
                                 infographic_url = url
 
-        # Slide deck artifacts have download URL at position 16
+        # Slide deck artifacts have options/pages/download URLs at position 16:
+        # [slide_options, title, slides, pdf_url, pptx_url]
         slide_deck_url = None
+        slide_deck_page_count = None
         if type_code == self.STUDIO_TYPE_SLIDE_DECK and len(artifact_data) > 16:
             slide_deck_options = artifact_data[16]
             if isinstance(slide_deck_options, list) and len(slide_deck_options) > 0:
+                if len(slide_deck_options) > 2 and isinstance(slide_deck_options[2], list):
+                    slide_deck_page_count = len(slide_deck_options[2])
                 # URL is typically at position 0 in the options
                 if isinstance(slide_deck_options[0], str) and slide_deck_options[0].startswith(
                     "http"
@@ -658,6 +662,7 @@ class StudioMixin(BaseClient):
             "video_url": video_url,
             "infographic_url": infographic_url,
             "slide_deck_url": slide_deck_url,
+            "slide_deck_page_count": slide_deck_page_count,
             "comic_url": comic_url,
             "comic_page_count": comic_page_count,
             "download_filename": download_filename,
@@ -690,6 +695,7 @@ class StudioMixin(BaseClient):
             "video_url": None,
             "infographic_url": None,
             "slide_deck_url": None,
+            "slide_deck_page_count": None,
             "comic_url": None,
             "comic_page_count": None,
             "download_filename": None,

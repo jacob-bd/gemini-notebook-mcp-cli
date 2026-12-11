@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-11
+
+### Added
+
+- Direct per-page **PNG image downloads** for both **comics** and **slide decks** without converting PDFs to images. Both CLI (`nlm download comic` / `nlm download slide-deck` / `nlm download slides`) and MCP (`download_artifact`) now accept `--format png` (`comic_format="png"` / `slide_deck_format="png"`) plus optional 1-based page selection (`--pages 1,3-5` / `pages=[2, 4]`), while keeping PDF and PPTX as defaults. Bulk downloads (`nlm download all` / `download_all_artifacts`) also support `--comic-format png` and `--slide-format png`. MCP PNG responses return `files`, `page_count`, and per-page dimensions and captions for AI visual review.
+- `studio_status` now reports `slide_deck_page_count` alongside `comic_page_count`.
+
+### Changed
+
+- Enhanced the bundled AI skill (`SKILL.md`, `references/studio-prompting-guide.md`, and `references/studio-prompt-examples.md`) with use-case optimization presets for comics and slide decks, a two-step script grounding workflow for tight comic pacing, and the end-to-end visual review-and-revise loop (download native PNGs → inspect for hallucinations, typos, or visual slop → `studio_revise` specific pages/slides → re-download only revised `pages` to verify fixes).
+
 ## [0.18.2] - 2026-12-10
 
 ### Fixed

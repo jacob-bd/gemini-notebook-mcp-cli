@@ -1146,3 +1146,161 @@ class TestComicDownloadService:
         assert result["downloaded"] == 1
         saved = Path(result["items"][0]["path"])
         assert saved.name == "Math_and_Brain_Arcade.html"
+
+
+class TestVisualPageDownloads:
+    def test_parse_page_selection_accepts_list_and_ranges(self):
+        from notebooklm_tools.services.downloads import parse_page_selection
+
+        assert parse_page_selection(None) is None
+        assert parse_page_selection([3, 1, 3]) == [3, 1]
+        assert parse_page_selection("2") == [2]
+        assert parse_page_selection("1, 3-5, 3") == [1, 3, 4, 5]
+
+    @pytest.mark.parametrize("bad", ["", "0", "-1", "5-2", "abc", "1,,2", [0], [True], []])
+    def test_parse_page_selection_rejects_invalid_values(self, bad):
+        from notebooklm_tools.services.downloads import parse_page_selection
+
+        with pytest.raises(ValidationError):
+            parse_page_selection(bad)
+
+    async def test_download_comic_png_dispatches_to_images_method(self, mock_client, tmp_path):
+        out_dir = str(tmp_path / "comic_pages")
+        mock_client.download_comic_images = AsyncMock(
+            return_value={
+                "path": out_dir,
+                "files": [f"{out_dir}/page_02.png"],
+                "page_count": 5,
+                "pages": [
+                    {
+                        "page": 2,
+                        "path": f"{out_dir}/page_02.png",
+                        "width": 2688,
+                        "height": 1512,
+                        "caption": "Page 2",
+                    }
+                ],
+            }
+        )
+
+        result = await download_async(
+            mock_client,
+            "nb-1",
+            "comic",
+            out_dir,
+            artifact_id="c-1",
+            comic_format="png",
+            pages="2",
+        )
+
+        assert result["artifact_type"] == "comic"
+        assert result["path"] == out_dir
+        assert result["files"] == [f"{out_dir}/page_02.png"]
+        assert result["page_count"] == 5
+        mock_client.download_comic_images.assert_awaited_once_with(
+            "nb-1",
+            out_dir,
+            "c-1",
+            pages=[2],
+            progress_callback=None,
+        )
+
+    async def test_download_slide_deck_png_dispatches_to_images_method(self, mock_client, tmp_path):
+        out_dir = str(tmp_path / "slides_png")
+        mock_client.download_slide_deck_images = AsyncMock(
+            return_value={
+                "path": out_dir,
+                "files": [f"{out_dir}/slide_01.png", f"{out_dir}/slide_03.png"],
+                "page_count": 10,
+                "pages": [],
+            }
+        )
+
+        result = await download_async(
+            mock_client,
+            "nb-1",
+            "slide_deck",
+            out_dir,
+            slide_deck_format="png",
+            pages=[1, 3],
+        )
+
+        assert result["files"] == [f"{out_dir}/slide_01.png", f"{out_dir}/slide_03.png"]
+        mock_client.download_slide_deck_images.assert_awaited_once_with(
+            "nb-1",
+            out_dir,
+            None,
+            pages=[1, 3],
+            progress_callback=None,
+        )
+
+    async def test_pages_rejected_for_non_png_format(self, mock_client, tmp_path):
+        with pytest.raises(ValidationError, match="format='png'"):
+            await download_async(
+                mock_client,
+                "nb-1",
+                "comic",
+                str(tmp_path / "comic.pdf"),
+                comic_format="pdf",
+                pages=[1],
+            )
+
+    async def test_out_of_range_page_maps_to_validation_error(self, mock_client, tmp_path):
+        mock_client.download_comic_images = AsyncMock(
+            side_effect=ValueError("Requested page 9 is out of range (1-5).")
+        )
+        with pytest.raises(ValidationError, match="out of range"):
+            await download_async(
+                mock_client,
+                "nb-1",
+                "comic",
+                str(tmp_path / "out"),
+                comic_format="png",
+                pages=[9],
+            )
+
+    async def test_download_all_supports_png_directories_and_skip_existing(
+        self, mock_client, tmp_path
+    ):
+        mock_client.get_notebook.return_value = ["Demo Notebook"]
+        mock_client.poll_studio_status.return_value = [
+            {
+                "artifact_id": "c-1",
+                "type": "comic",
+                "title": "My Comic",
+                "status": "completed",
+            }
+        ]
+
+        async def _fake_comic_images(nb, out, aid, pages=None, progress_callback=None):
+            d = Path(out)
+            d.mkdir(parents=True, exist_ok=True)
+            f = d / "page_01.png"
+            f.write_bytes(b"\x89PNG\r\n\x1a\n")
+            return {"path": str(d), "files": [str(f)], "page_count": 1, "pages": []}
+
+        mock_client.download_comic_images = AsyncMock(side_effect=_fake_comic_images)
+
+        first = await download_all(
+            mock_client,
+            "nb-1",
+            output_dir=str(tmp_path),
+            artifact_types=["comic"],
+            comic_format="png",
+            skip_existing=True,
+        )
+        assert first["downloaded"] == 1
+        saved_dir = Path(first["items"][0]["path"])
+        assert saved_dir.is_dir()
+        assert (saved_dir / "page_01.png").is_file()
+
+        second = await download_all(
+            mock_client,
+            "nb-1",
+            output_dir=str(tmp_path),
+            artifact_types=["comic"],
+            comic_format="png",
+            skip_existing=True,
+        )
+        assert second["downloaded"] == 0
+        assert second["skipped"][0]["reason"] == "already downloaded"

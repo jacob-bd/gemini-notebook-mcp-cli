@@ -37,8 +37,9 @@ VALID_ARTIFACT_TYPES = (
 )
 
 VALID_OUTPUT_FORMATS = ("json", "markdown", "html")
-VALID_SLIDE_DECK_FORMATS = ("pdf", "pptx", "png")
-VALID_COMIC_FORMATS = ("pdf", "png")
+VALID_SLIDE_DECK_FORMATS = ("pdf", "pptx", "png", "jpg")
+VALID_COMIC_FORMATS = ("pdf", "png", "jpg")
+IMAGE_PAGE_FORMATS = ("png", "jpg")
 
 # Types that support async streaming downloads with progress callbacks
 STREAMING_TYPES = ("audio", "video", "slide_deck", "infographic", "comic")
@@ -80,6 +81,7 @@ class PageDownloadItem(TypedDict):
     width: int | None
     height: int | None
     caption: str | None
+    text: str | None
 
 
 class _DownloadResultBase(TypedDict):
@@ -587,10 +589,10 @@ async def download_async(
         artifact_id: Specific artifact ID (optional)
         output_format: For quiz/flashcards: json|markdown|html
         progress_callback: Called with (current, total) for progress tracking
-        slide_deck_format: For slide_deck only: "pdf" (default), "pptx", or "png"
-        comic_format: For comic only: "pdf" (default) or "png"
+        slide_deck_format: For slide_deck only: "pdf" (default), "pptx", "png", or "jpg"
+        comic_format: For comic only: "pdf" (default), "png", or "jpg"
         pages: Optional 1-based page/slide numbers (e.g. [2, 4] or "2,4-5")
-            when downloading a comic or slide_deck as png
+            when downloading a comic or slide_deck as png or jpg
         wait: Poll while the artifact download is still propagating
         wait_timeout: Service polling budget when ``wait`` is enabled; internal
             CDN retries and the file transfer can extend total wall time
@@ -624,12 +626,12 @@ async def download_async(
 
     parsed_pages = parse_page_selection(pages)
     if parsed_pages is not None:
-        is_png_pages = (artifact_type == "comic" and comic_format == "png") or (
-            artifact_type == "slide_deck" and slide_deck_format == "png"
+        is_image_pages = (artifact_type == "comic" and comic_format in IMAGE_PAGE_FORMATS) or (
+            artifact_type == "slide_deck" and slide_deck_format in IMAGE_PAGE_FORMATS
         )
-        if not is_png_pages:
+        if not is_image_pages:
             raise ValidationError(
-                "pages is only supported when downloading a comic or slide_deck with format='png'."
+                "pages is only supported when downloading a comic or slide_deck with format='png' or 'jpg'."
             )
 
     if wait and wait_timeout < 0:
@@ -879,9 +881,9 @@ async def download_all(
             )
             continue
 
-        is_dir_artifact = (artifact_type == "slide_deck" and slide_deck_format == "png") or (
-            artifact_type == "comic" and comic_format == "png"
-        )
+        is_dir_artifact = (
+            artifact_type == "slide_deck" and slide_deck_format in IMAGE_PAGE_FORMATS
+        ) or (artifact_type == "comic" and comic_format in IMAGE_PAGE_FORMATS)
         download_filename = artifact.get("download_filename")
         if artifact_type in ("data_table_xlsx", "file", "site") and isinstance(
             download_filename, str
@@ -1278,7 +1280,7 @@ async def _dispatch_async(
             )
         )
     elif artifact_type == "slide_deck":
-        if slide_deck_format == "png":
+        if slide_deck_format in IMAGE_PAGE_FORMATS:
             download_slide_images = _get_download_method(
                 client, "download_slide_deck_images_async", "download_slide_deck_images"
             )
@@ -1289,6 +1291,7 @@ async def _dispatch_async(
                     artifact_id,
                     pages=pages,
                     progress_callback=progress_callback,
+                    image_format=slide_deck_format,
                 )
             )
         download_slide_deck = _get_download_method(
@@ -1316,7 +1319,7 @@ async def _dispatch_async(
             )
         )
     elif artifact_type == "comic":
-        if comic_format == "png":
+        if comic_format in IMAGE_PAGE_FORMATS:
             download_comic_images = _get_download_method(
                 client, "download_comic_images_async", "download_comic_images"
             )
@@ -1327,6 +1330,7 @@ async def _dispatch_async(
                     artifact_id,
                     pages=pages,
                     progress_callback=progress_callback,
+                    image_format=comic_format,
                 )
             )
         download_comic = _get_download_method(client, "download_comic_async", "download_comic")

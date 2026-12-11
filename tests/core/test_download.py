@@ -1312,6 +1312,14 @@ async def _write_png(url, path, progress_callback=None):
     return path
 
 
+async def _write_jpg(url, path, progress_callback=None):
+    data = b"\xff\xd8\xff\xe0\x00\x10JFIF" + url.encode("utf-8")
+    Path(path).write_bytes(data)
+    if progress_callback:
+        progress_callback(len(data), len(data))
+    return path
+
+
 def _visual_pages(count: int = 3, prefix: str = "comic"):
     return [
         [
@@ -1364,6 +1372,7 @@ class TestDownloadVisualPages:
         assert result["pages"][0]["width"] == 2688
         assert result["pages"][0]["height"] == 1512
         assert result["pages"][0]["caption"] == "Caption for comic 1"
+        assert result["pages"][0]["text"] == "PANEL 1\nDetails"
         for f in result["files"]:
             assert Path(f).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
 
@@ -1439,6 +1448,75 @@ class TestDownloadVisualPages:
             "slide_04.png",
         ]
         assert [p["page"] for p in result["pages"]] == [2, 4]
+        assert result["pages"][0]["text"] == "PANEL 2\nDetails"
+
+    async def test_comic_images_jpg_transforms_lh3_urls_and_saves_jpg(self, tmp_path):
+        entry = _comic_raw_with_pages(page_count=2)
+        entry[38][2][0][0][0] = "https://lh3.googleusercontent.com/notebooklm/comic_1=w1512-h2688"
+        entry[38][2][1][0][0] = "https://lh3.googleusercontent.com/notebooklm/comic_2"
+        mixin = _comic_mixin([entry])
+        seen_urls: list[str] = []
+
+        async def _capture_jpg(url, path, progress_callback=None):
+            seen_urls.append(url)
+            return await _write_jpg(url, path, progress_callback)
+
+        mixin._download_url = AsyncMock(side_effect=_capture_jpg)
+        out_dir = tmp_path / "comic_jpg"
+
+        result = await mixin.download_comic_images("nb-1", str(out_dir), image_format="jpg")
+
+        assert sorted(seen_urls) == [
+            "https://lh3.googleusercontent.com/notebooklm/comic_1=w1512-h2688-rj",
+            "https://lh3.googleusercontent.com/notebooklm/comic_2=rj",
+        ]
+        assert [Path(p).name for p in result["files"]] == ["page_01.jpg", "page_02.jpg"]
+        assert result["pages"][0]["text"] == "PANEL 1\nDetails"
+        for f in result["files"]:
+            assert Path(f).read_bytes().startswith(b"\xff\xd8\xff")
+
+    def test_format_google_image_url_cases(self):
+        from notebooklm_tools.core.download import _format_google_image_url
+
+        lh3_sized = "https://lh3.googleusercontent.com/notebooklm/abc=w1512-h2688"
+        assert _format_google_image_url(lh3_sized, "png") == lh3_sized
+        assert _format_google_image_url(lh3_sized, "jpg") == f"{lh3_sized}-rj"
+        assert _format_google_image_url(f"{lh3_sized}-rj", "jpg") == f"{lh3_sized}-rj"
+        assert (
+            _format_google_image_url("https://lh3.google.com/notebooklm/abc", "jpg")
+            == "https://lh3.google.com/notebooklm/abc=rj"
+        )
+        assert (
+            _format_google_image_url("https://example.com/img=w100", "jpg")
+            == "https://example.com/img=w100"
+        )
+        with pytest.raises(ValueError, match="Unsupported image format"):
+            _format_google_image_url(lh3_sized, "gif")
+
+    async def test_parallel_page_downloads_preserve_page_order(self, tmp_path):
+        import asyncio
+
+        mixin = _comic_mixin([_comic_raw_with_pages(page_count=5)])
+
+        async def _staggered_png(url, path, progress_callback=None):
+            # Reverse delay so later pages finish before earlier pages
+            idx = int(url.rsplit("_", 1)[1])
+            await asyncio.sleep((6 - idx) * 0.005)
+            return await _write_png(url, path, progress_callback)
+
+        mixin._download_url = AsyncMock(side_effect=_staggered_png)
+        out_dir = tmp_path / "parallel_pages"
+
+        result = await mixin.download_comic_images("nb-1", str(out_dir))
+
+        assert [p["page"] for p in result["pages"]] == [1, 2, 3, 4, 5]
+        assert [Path(p).name for p in result["files"]] == [
+            "page_01.png",
+            "page_02.png",
+            "page_03.png",
+            "page_04.png",
+            "page_05.png",
+        ]
 
 
 @pytest.mark.parametrize(

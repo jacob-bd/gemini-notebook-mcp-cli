@@ -1203,6 +1203,48 @@ class TestVisualPageDownloads:
             "c-1",
             pages=[2],
             progress_callback=None,
+            image_format="png",
+        )
+
+    async def test_download_comic_jpg_dispatches_to_images_method(self, mock_client, tmp_path):
+        out_dir = str(tmp_path / "comic_jpg")
+        mock_client.download_comic_images = AsyncMock(
+            return_value={
+                "path": out_dir,
+                "files": [f"{out_dir}/page_02.jpg"],
+                "page_count": 5,
+                "pages": [
+                    {
+                        "page": 2,
+                        "path": f"{out_dir}/page_02.jpg",
+                        "width": 2688,
+                        "height": 1512,
+                        "caption": "Page 2",
+                        "text": "PANEL 1\nScript",
+                    }
+                ],
+            }
+        )
+
+        result = await download_async(
+            mock_client,
+            "nb-1",
+            "comic",
+            out_dir,
+            artifact_id="c-1",
+            comic_format="jpg",
+            pages="2",
+        )
+
+        assert result["files"] == [f"{out_dir}/page_02.jpg"]
+        assert result["pages"][0]["text"] == "PANEL 1\nScript"
+        mock_client.download_comic_images.assert_awaited_once_with(
+            "nb-1",
+            out_dir,
+            "c-1",
+            pages=[2],
+            progress_callback=None,
+            image_format="jpg",
         )
 
     async def test_download_slide_deck_png_dispatches_to_images_method(self, mock_client, tmp_path):
@@ -1232,6 +1274,37 @@ class TestVisualPageDownloads:
             None,
             pages=[1, 3],
             progress_callback=None,
+            image_format="png",
+        )
+
+    async def test_download_slide_deck_jpg_dispatches_to_images_method(self, mock_client, tmp_path):
+        out_dir = str(tmp_path / "slides_jpg")
+        mock_client.download_slide_deck_images = AsyncMock(
+            return_value={
+                "path": out_dir,
+                "files": [f"{out_dir}/slide_01.jpg"],
+                "page_count": 10,
+                "pages": [],
+            }
+        )
+
+        result = await download_async(
+            mock_client,
+            "nb-1",
+            "slide_deck",
+            out_dir,
+            slide_deck_format="jpg",
+            pages=[1],
+        )
+
+        assert result["files"] == [f"{out_dir}/slide_01.jpg"]
+        mock_client.download_slide_deck_images.assert_awaited_once_with(
+            "nb-1",
+            out_dir,
+            None,
+            pages=[1],
+            progress_callback=None,
+            image_format="jpg",
         )
 
     async def test_pages_rejected_for_non_png_format(self, mock_client, tmp_path):
@@ -1272,11 +1345,14 @@ class TestVisualPageDownloads:
             }
         ]
 
-        async def _fake_comic_images(nb, out, aid, pages=None, progress_callback=None):
+        async def _fake_comic_images(
+            nb, out, aid, pages=None, progress_callback=None, image_format="png"
+        ):
             d = Path(out)
             d.mkdir(parents=True, exist_ok=True)
-            f = d / "page_01.png"
-            f.write_bytes(b"\x89PNG\r\n\x1a\n")
+            ext = "jpg" if image_format == "jpg" else "png"
+            f = d / f"page_01.{ext}"
+            f.write_bytes(b"\xff\xd8\xff\xe0" if ext == "jpg" else b"\x89PNG\r\n\x1a\n")
             return {"path": str(d), "files": [str(f)], "page_count": 1, "pages": []}
 
         mock_client.download_comic_images = AsyncMock(side_effect=_fake_comic_images)

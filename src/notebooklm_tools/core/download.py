@@ -30,6 +30,38 @@ from .studio import render_interactive_report_markdown
 from .utils import is_mind_map_json
 
 _IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp"})
+_IMAGE_FORMATS = frozenset({"png", "jpg"})
+_GOOGLE_IMAGE_TRANSFORM_HOSTS = frozenset({"lh3.googleusercontent.com", "lh3.google.com"})
+_VISUAL_PAGE_DOWNLOAD_CONCURRENCY = 4
+
+
+def _format_google_image_url(url: str, image_format: str = "png") -> str:
+    """Apply Google image CDN format suffix when requesting JPEG from lh3 hosts."""
+    fmt = image_format.lower()
+    if fmt not in _IMAGE_FORMATS:
+        raise ValueError(f"Unsupported image format '{image_format}'. Use 'png' or 'jpg'.")
+    if fmt == "png":
+        return url
+
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if host not in _GOOGLE_IMAGE_TRANSFORM_HOSTS:
+        return url
+
+    path = parsed.path
+    slash_idx = path.rfind("/")
+    last_segment = path[slash_idx + 1 :] if slash_idx >= 0 else path
+    if "=" in last_segment:
+        prefix, params = last_segment.rsplit("=", 1)
+        tokens = [tok for tok in params.split("-") if tok]
+        if "rj" in tokens:
+            return url
+        new_last = f"{prefix}={params}-rj" if params else f"{prefix}=rj"
+    else:
+        new_last = f"{last_segment}=rj"
+
+    new_path = f"{path[: slash_idx + 1]}{new_last}" if slash_idx >= 0 else new_last
+    return parsed._replace(path=new_path).geturl()
 
 
 def _detect_image_extension(header: bytes) -> str | None:
@@ -796,6 +828,7 @@ class DownloadMixin(BaseClient):
             width = media[1] if len(media) > 1 and isinstance(media[1], int) else None
             height = media[2] if len(media) > 2 and isinstance(media[2], int) else None
             caption = entry[1] if len(entry) > 1 and isinstance(entry[1], str) else None
+            text = entry[2] if len(entry) > 2 and isinstance(entry[2], str) else None
             pages.append(
                 {
                     "page": idx,
@@ -803,6 +836,7 @@ class DownloadMixin(BaseClient):
                     "width": width,
                     "height": height,
                     "caption": caption,
+                    "text": text,
                 }
             )
         return pages
@@ -815,8 +849,13 @@ class DownloadMixin(BaseClient):
         output_path: str,
         pages: Sequence[int] | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
+        image_format: str = "png",
     ) -> dict[str, Any]:
         """Download full-resolution page/slide images directly from Google's image URLs."""
+        fmt = image_format.lower()
+        if fmt not in _IMAGE_FORMATS:
+            raise ValueError(f"Unsupported image format '{image_format}'. Use 'png' or 'jpg'.")
+
         total = len(all_pages)
         if pages is not None:
             selected: list[dict[str, Any]] = []
@@ -856,53 +895,66 @@ class DownloadMixin(BaseClient):
 
         dest_dir.mkdir(parents=True, exist_ok=True)
         staged_paths: list[Path] = []
-        staged_items: list[tuple[Path, Path, dict[str, Any]]] = []
-        completed_bytes = 0
+        semaphore = asyncio.Semaphore(_VISUAL_PAGE_DOWNLOAD_CONCURRENCY)
+        page_progress: dict[int, tuple[int, int]] = {}
+
+        async def _fetch_one(item: dict[str, Any]) -> tuple[Path, Path, dict[str, Any]]:
+            page_num = item["page"]
+            staged = dest_dir / f".nlm-{label}-{page_num}.{uuid.uuid4().hex}.part"
+            staged_paths.append(staged)
+            download_url = _format_google_image_url(item["url"], fmt)
+
+            page_cb: Callable[[int, int], None] | None = None
+            if progress_callback is not None:
+
+                def _page_progress(current: int, total_bytes: int, _pnum: int = page_num) -> None:
+                    page_progress[_pnum] = (current, total_bytes)
+                    sum_current = sum(c for c, _ in page_progress.values())
+                    totals = [t for _, t in page_progress.values()]
+                    sum_total = (
+                        sum(totals) if len(page_progress) == len(selected) and all(totals) else 0
+                    )
+                    progress_callback(sum_current, sum_total)
+
+                page_cb = _page_progress
+
+            async with semaphore:
+                await self._download_url(download_url, str(staged), page_cb)
+
+            with open(staged, "rb") as f:
+                magic = f.read(12)
+            detected_ext = _detect_image_extension(magic)
+            if detected_ext is None:
+                raise ArtifactDownloadError(
+                    artifact_type,
+                    details=(
+                        f"downloaded {label} {page_num} is not an image (starts with {magic[:8]!r})"
+                    ),
+                )
+
+            if progress_callback is not None:
+                size = staged.stat().st_size
+                page_progress[page_num] = (size, size)
+                sum_current = sum(c for c, _ in page_progress.values())
+                totals = [t for _, t in page_progress.values()]
+                sum_total = (
+                    sum(totals) if len(page_progress) == len(selected) and all(totals) else 0
+                )
+                progress_callback(sum_current, sum_total)
+
+            if single_file_mode:
+                final_target = output_file
+            elif is_image_file_target:
+                final_target = (
+                    dest_dir / f"{output_file.stem}_{label}_{page_num:0{pad}d}{detected_ext}"
+                )
+            else:
+                final_target = dest_dir / f"{label}_{page_num:0{pad}d}{detected_ext}"
+
+            return (staged, final_target, item)
 
         try:
-            for item in selected:
-                page_num = item["page"]
-                staged = dest_dir / f".nlm-{label}-{page_num}.{uuid.uuid4().hex}.part"
-                staged_paths.append(staged)
-
-                page_cb: Callable[[int, int], None] | None = None
-                if progress_callback is not None:
-                    base_bytes = completed_bytes
-
-                    def _page_progress(
-                        current: int, total_bytes: int, _base: int = base_bytes
-                    ) -> None:
-                        progress_callback(
-                            _base + current,
-                            (_base + total_bytes) if total_bytes else 0,
-                        )
-
-                    page_cb = _page_progress
-
-                await self._download_url(item["url"], str(staged), page_cb)
-                with open(staged, "rb") as f:
-                    magic = f.read(12)
-                detected_ext = _detect_image_extension(magic)
-                if detected_ext is None:
-                    raise ArtifactDownloadError(
-                        artifact_type,
-                        details=(
-                            f"downloaded {label} {page_num} is not an image "
-                            f"(starts with {magic[:8]!r})"
-                        ),
-                    )
-                completed_bytes += staged.stat().st_size
-
-                if single_file_mode:
-                    final_target = output_file
-                elif is_image_file_target:
-                    final_target = (
-                        dest_dir / f"{output_file.stem}_{label}_{page_num:0{pad}d}{detected_ext}"
-                    )
-                else:
-                    final_target = dest_dir / f"{label}_{page_num:0{pad}d}{detected_ext}"
-
-                staged_items.append((staged, final_target, item))
+            staged_items = list(await asyncio.gather(*(_fetch_one(item) for item in selected)))
 
             saved_files: list[str] = []
             page_records: list[dict[str, Any]] = []
@@ -917,6 +969,7 @@ class DownloadMixin(BaseClient):
                         "width": item["width"],
                         "height": item["height"],
                         "caption": item["caption"],
+                        "text": item["text"],
                     }
                 )
         finally:
@@ -983,8 +1036,9 @@ class DownloadMixin(BaseClient):
         artifact_id: str | None = None,
         pages: Sequence[int] | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
+        image_format: str = "png",
     ) -> dict[str, Any]:
-        """Download Slide Deck slides directly as full-resolution PNG images."""
+        """Download Slide Deck slides directly as full-resolution PNG or JPG images."""
         target = self._select_slide_deck_target(notebook_id, artifact_id)
         payload = target[16] if len(target) > 16 else None
         all_pages = self._extract_visual_pages(payload, "slide_deck")
@@ -995,6 +1049,7 @@ class DownloadMixin(BaseClient):
             output_path,
             pages=pages,
             progress_callback=progress_callback,
+            image_format=image_format,
         )
 
     async def download_comic(
@@ -1060,8 +1115,9 @@ class DownloadMixin(BaseClient):
         artifact_id: str | None = None,
         pages: Sequence[int] | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
+        image_format: str = "png",
     ) -> dict[str, Any]:
-        """Download Comic pages directly as full-resolution PNG images."""
+        """Download Comic pages directly as full-resolution PNG or JPG images."""
         target = self._select_comic_target(notebook_id, artifact_id)
         payload = target[38] if len(target) > 38 else None
         all_pages = self._extract_visual_pages(payload, "comic")
@@ -1072,6 +1128,7 @@ class DownloadMixin(BaseClient):
             output_path,
             pages=pages,
             progress_callback=progress_callback,
+            image_format=image_format,
         )
 
     # =========================================================================

@@ -337,8 +337,9 @@ def studio_status(
                 - error_reason: Failure guidance when status is failed
               With include_details=True, artifacts also include prompts, source IDs,
               report content, media URLs (audio_url, video_url, infographic_url,
-              slide_deck_url), comic_url and comic_page_count (comics), and other
-              rich fields.
+              slide_deck_url), slide_deck_page_count / comic_page_count, per-page
+              `pages` metadata (caption + intended panel/slide script text for comics
+              and slide decks), comic_url, and other rich fields.
             - summary: Counts of total, completed, in_progress, queued
             - pagination: returned, offset, limit, and has_more
     """

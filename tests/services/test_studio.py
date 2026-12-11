@@ -1226,3 +1226,39 @@ class TestCreateSiteService:
                 [{"slide": 1, "instruction": "Change theme"}],
                 notebook_id="nb-1",
             )
+
+
+def test_get_studio_status_exposes_pages_only_when_include_details_is_true(mock_client):
+    mock_client.poll_studio_status.return_value = [
+        {
+            "artifact_id": "comic-1",
+            "type": "comic",
+            "title": "Demo Comic",
+            "status": "completed",
+            "comic_page_count": 1,
+            "pages": [
+                {
+                    "page": 1,
+                    "width": 1512,
+                    "height": 2688,
+                    "caption": "Summary",
+                    "text": "PANEL 1\nFull script",
+                }
+            ],
+        }
+    ]
+    mock_client.list_mind_maps.return_value = []
+
+    detailed = get_studio_status(mock_client, "nb-1", include_details=True)
+    assert detailed["artifacts"][0]["pages"] == [
+        {
+            "page": 1,
+            "width": 1512,
+            "height": 2688,
+            "caption": "Summary",
+            "text": "PANEL 1\nFull script",
+        }
+    ]
+
+    lean = get_studio_status(mock_client, "nb-1", include_details=False)
+    assert "pages" not in lean["artifacts"][0]

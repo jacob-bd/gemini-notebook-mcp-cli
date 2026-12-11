@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-11
+
+### Added
+
+- Full-resolution **JPG image downloads** (`comic_format="jpg"`, `slide_deck_format="jpg"`, CLI `--format jpg`) directly from Google's image CDN—producing ~6× smaller files (~1 MB vs. ~5–6 MB PNGs) that stay well under 5 MB vision API limits with zero local conversion tools.
+- Per-page generation script `text` alongside `caption` in both `download_artifact` image results and `studio_status(include_details=True)` / `nlm studio status --json --full` (`pages` list), enabling non-vision models to perform honest text/source fact checks and vision models to triage exact page numbers before downloading.
+
+### Changed
+
+- Multi-page comic and slide deck image downloads now fetch up to 4 pages concurrently while preserving page order and atomic staging cleanup.
+- Updated bundled AI skill instructions (`SKILL.md` and `references/studio-prompting-guide.md`) with a two-pass review contract separating script fact-checking (any model) from visual/lettering inspection (vision required—explicitly prohibiting visual verification from `caption`/`text` alone), preferring `jpg` for comic visual QA, and reminding agents that structural comic revisions shift 1-based page numbers.
+
 ## [0.19.0] - 2026-12-11
 
 ### Added

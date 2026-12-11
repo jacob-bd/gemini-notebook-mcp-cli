@@ -346,8 +346,9 @@ class NotebookLMClient(
         artifact_id: str | None = None,
         pages: Sequence[int] | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
+        image_format: str = "png",
     ) -> dict[str, Any]:
-        """Download slide deck slides as PNG images via synchronous wrapper."""
+        """Download slide deck slides as PNG or JPG images via synchronous wrapper."""
         return asyncio.run(
             DownloadMixin.download_slide_deck_images(
                 self,
@@ -356,6 +357,7 @@ class NotebookLMClient(
                 artifact_id,
                 pages=pages,
                 progress_callback=progress_callback,
+                image_format=image_format,
             )
         )
 
@@ -366,8 +368,9 @@ class NotebookLMClient(
         artifact_id: str | None = None,
         pages: Sequence[int] | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
+        image_format: str = "png",
     ) -> dict[str, Any]:
-        """Download slide deck slides as PNG images asynchronously."""
+        """Download slide deck slides as PNG or JPG images asynchronously."""
         return await DownloadMixin.download_slide_deck_images(
             self,
             notebook_id,
@@ -375,6 +378,7 @@ class NotebookLMClient(
             artifact_id,
             pages=pages,
             progress_callback=progress_callback,
+            image_format=image_format,
         )
 
     def download_comic_images(  # type: ignore[override]
@@ -384,8 +388,9 @@ class NotebookLMClient(
         artifact_id: str | None = None,
         pages: Sequence[int] | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
+        image_format: str = "png",
     ) -> dict[str, Any]:
-        """Download comic pages as PNG images via synchronous wrapper."""
+        """Download comic pages as PNG or JPG images via synchronous wrapper."""
         return asyncio.run(
             DownloadMixin.download_comic_images(
                 self,
@@ -394,6 +399,7 @@ class NotebookLMClient(
                 artifact_id,
                 pages=pages,
                 progress_callback=progress_callback,
+                image_format=image_format,
             )
         )
 
@@ -404,8 +410,9 @@ class NotebookLMClient(
         artifact_id: str | None = None,
         pages: Sequence[int] | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
+        image_format: str = "png",
     ) -> dict[str, Any]:
-        """Download comic pages as PNG images asynchronously."""
+        """Download comic pages as PNG or JPG images asynchronously."""
         return await DownloadMixin.download_comic_images(
             self,
             notebook_id,
@@ -413,6 +420,7 @@ class NotebookLMClient(
             artifact_id,
             pages=pages,
             progress_callback=progress_callback,
+            image_format=image_format,
         )
 
     def download_quiz(  # type: ignore[override]

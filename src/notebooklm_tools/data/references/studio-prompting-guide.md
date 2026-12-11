@@ -165,8 +165,8 @@ Use to validate output without bothering the user.
 |----------|------|---------------|
 | **Audio** | `studio_status=completed`; topic matches request | Regenerate with tighter scope or `source_ids` (report elements: see Precedence) |
 | **Video** | Completed; explainer/brief matches audience | Refine focus; cinematic: expect ~50% of beats honored (report elements: see Precedence) |
-| **Slides** | Narrative matches requested structure | `studio_revise` for fact/layout fixes; download PNGs to inspect & verify fixes (report elements: see Precedence) |
-| **Comic** | `studio_status=completed`; panels grounded, text legible, characters consistent | Download PNGs (`comic_format="png"`) to visually inspect; `studio_revise` for specific page fixes, then re-download revised `pages` to verify |
+| **Slides** | Narrative matches requested structure | Check per-slide scripts in `studio_status(include_details=True)`; download JPG/PNGs to inspect visually (vision required); `studio_revise` for fact/layout fixes (report elements: see Precedence) |
+| **Comic** | `studio_status=completed`; panels grounded, text legible, characters consistent | Pass 1: audit per-page `pages` scripts in `studio_status(include_details=True)`; Pass 2 (vision required): inspect `comic_format="jpg"`/`"png"` images; `studio_revise` affected pages, then verify revised `pages` |
 | **Infographic** | Key stats match sources (spot-check via chat) | Regen with explicit columns/layout; avoid `detailed` level (report elements: see Precedence) |
 | **Report** | Structure and claims source-grounded | Use Create Your Own with contradiction rules |
 | **Interactive report** | Sections match the requested arc; elements listed with statuses | See "Precedence for report elements": flag, never auto-regenerate |
@@ -282,12 +282,12 @@ A ~60-second, vertical "bite-sized overview" — like Cinematic, it has no visua
 **Optimizing for a specific use case:** When the user names a specific use case or asks how to make a stronger deck (e.g. executive pitch, workshop training, YouTube visual backdrop, conference talk), suggest a tailored direction (format, length, slide arc, visual density/palette) and ask **at most one** focused clarifying question if audience, presentation mode (live talk vs read-ahead), or key takeaway is unclear.
 
 **Visual review & targeted revision (`studio_revise`) — when the user asks to review or fix:**
-1. Download individual slides directly as PNGs (`download_artifact(..., artifact_type="slide_deck", slide_deck_format="png")` or `nlm download slide-deck <nb-id> --format png`) — no PDF-to-image conversion needed. `studio_status` also reports `slide_deck_page_count`.
-2. Inspect each slide PNG against notebook sources for factual hallucinations, garbled text, overcrowded bullets, or off-arc slides. Report findings by 1-based slide number and propose concrete fixes.
+1. **Pass 1 (script audit — any model):** Call `studio_status(notebook_id, artifact_id=..., include_details=True)` to inspect per-slide `pages` (`caption` + full slide `text`) against notebook sources and locate exact 1-based slide numbers before downloading.
+2. **Pass 2 (visual inspection — vision required):** Download slides directly as images (`slide_deck_format="jpg"` or `"png"`, optional `pages=[...]`) — no PDF-to-image conversion needed. Inspect each slide image against notebook sources and intended `text` for garbled lettering, overcrowded bullets, or off-arc visuals. If you do not have vision capability, delegate the saved images to a vision model/tool or hand the paths to the user — never claim visual verification from `caption`/`text` alone.
 3. On user approval, run `studio_revise` on ONLY the affected slides (fix facts first — revise does not re-read sources — then layout/cosmetic polish).
-4. Once the revised deck completes, re-download ONLY the revised slide numbers (`pages=[4, 7]`) as PNGs to verify the fixes before exporting final PDF/PPTX.
+4. Once the revised deck completes, re-download ONLY the revised slide numbers (`pages=[4, 7]`) as images to verify the fixes visually before exporting final PDF/PPTX.
 
-**Anti-patterns:** `presenter_slides` for handouts; revising to add new source data (regenerate instead); converting PDF to images when native PNG download is available.
+**Anti-patterns:** `presenter_slides` for handouts; revising to add new source data (regenerate instead); converting PDF to images when native JPG/PNG download is available; reviewing visuals from `caption`/`text` without actually viewing the images.
 
 ---
 
@@ -298,7 +298,7 @@ A ~60-second, vertical "bite-sized overview" — like Cinematic, it has no visua
 - `comic_style`: `default` (clean sequential comic — best lettering clarity), `watercolor` (warm/editorial/reflective), `kawaii` (playful/youth/friendly), `fantasy` (world-building/adventure/allegory)
 - `comic_length`: `one_page` (single beat / punchline / micro-explainer), `medium` (~5 pages, default — one concept or workflow story), `long` (~12 pages — multi-stage narrative or deep retelling)
 - `orientation`: `landscape` (desktop/slides/widescreen, 2688×1512 PNGs) or `portrait` (mobile/vertical scroll/social). `square` is rejected for comics.
-- **Downloads:** Supports **PDF** (`comic_format="pdf"`, default) and **native per-page PNGs** (`comic_format="png"` or `--format png`, with optional `pages=[2, 4]` / `--pages 2,4`). PNG downloads also return each page's caption and dimensions. Generation takes about 2–15 minutes; poll `studio_status` (returns `comic_url` and `comic_page_count`), then download with `wait=True, wait_timeout=1200`.
+- **Downloads:** Supports **PDF** (`comic_format="pdf"`, default) and **native per-page images** (`comic_format="jpg"` for ~1 MB full-res JPEGs that stay well under 5 MB vision API limits, or `comic_format="png"` for ~5–6 MB lossless PNGs; optional `pages=[2, 4]` / `--pages 2,4`). Both `studio_status(include_details=True)` and image downloads return per-page `caption`, full intended panel script `text`, and dimensions. Generation takes about 2–15 minutes; poll `studio_status` (returns `comic_url` and `comic_page_count`), then download with `wait=True, wait_timeout=1200`.
 - Comics are rolled out per Google account. If creation fails with a rollout message, tell the user this account may not have Comic yet.
 
 ### Optimizing comics for a specific use case
@@ -329,17 +329,21 @@ Do not repeat `comic_style`, `comic_length`, or `orientation` prose in the promp
 
 ### Visual review & targeted revision loop (comics & slide decks)
 
-When the user asks you to **review** a generated comic or slide deck for hallucinations, slop, spelling errors, or visual issues:
+When the user asks you to **review** a generated comic or slide deck for hallucinations, slop, spelling errors, or visual issues, separate the **script check** from the **visual check**:
 
-1. **Download native PNGs:** Call `download_artifact(notebook_id, artifact_type="comic", output_path="comic_review", comic_format="png")` (or `artifact_type="slide_deck", slide_deck_format="png"`). Never convert a PDF to images when PNG download works directly.
-2. **Inspect every page/slide:** View each PNG and check against the notebook sources for:
-   - Factual hallucinations or invented claims/numbers
-   - Garbled, misspelled, or cut-off speech-bubble / slide text
-   - Character inconsistency (wrong clothes, hair, or swapped labels) or visual slop (extra limbs, nonsensical UI/charts, crowded panels)
-   - Missing steps or broken narrative continuity
+1. **Pass 1 — Script & factual audit (any model, no images needed yet):** Call `studio_status(notebook_id, artifact_id=..., include_details=True)` to read each page's `caption` and full intended `text` script. Check claims, terminology, numbers, and narrative flow against the notebook sources.
+2. **Pass 2 — Visual & lettering QA (vision capability required):**
+   - **Never pretend to see pixels:** `caption` and `text` are Google's generation metadata, **not OCR of the rendered artwork**. They cannot detect garbled labels, miswired diagrams, clipped text, or character drift.
+   - **Download native images:** Call `download_artifact(notebook_id, artifact_type="comic", output_path="comic_review", comic_format="jpg")` (prefer `"jpg"` for comics to stay ~1 MB and under 5 MB vision API limits; use `"png"` when lossless files are needed; never convert a PDF to images first).
+   - **If you have vision:** Open each page/slide image and diff it against the intended `text` and notebook sources for:
+     - Factual hallucinations or invented claims/numbers
+     - Garbled, misspelled, clipped, or miswired diagram/speech-bubble text
+     - Character inconsistency (wrong clothes, hair, or swapped labels) or visual slop (extra limbs, nonsensical UI/charts, crowded panels)
+     - Missing steps or broken narrative continuity
+   - **If you do NOT have vision:** Either delegate the saved image paths + intended `text` checklist to a vision-capable tool/subagent, OR report your Pass 1 script findings, hand the saved image paths to the user for visual sign-off, and wait for their page numbers before revising.
 3. **Report & propose targeted fixes:** List issues by 1-based page/slide number and suggest exact revision instructions. Ask the user which fixes to apply.
-4. **Revise only what needs fixing:** Call `studio_revise(..., confirm=True)` in one batched call (`slide_instructions`, plus `add_pages` / `delete_pages` / `page_order` for comics). Name characters and specify what must stay unchanged (e.g. "Change only Mara's raincoat to red; keep other characters, text, and panel layout the same" — unnamed color edits can bleed onto other characters; added pages should restate character visual traits).
-5. **Verify the fixes visually:** Once the revised artifact completes, download **only the changed page/slide numbers** as PNGs (`pages=[2, 4]`) and inspect them to confirm the fix landed cleanly without introducing new defects.
+4. **Revise only what needs fixing:** Call `studio_revise(..., confirm=True)` in one batched call (`slide_instructions`, plus `add_pages` / `delete_pages` / `page_order` for comics). Name characters and specify what must stay unchanged (e.g. "Change only Mara's raincoat to red; keep other characters, text, and panel layout the same" — unnamed color edits can bleed onto other characters; added pages should restate character visual traits). If a first revision still misses something or introduces a text smudge, revise from the **original clean artifact** with a combined instruction rather than chaining revision-on-revision (multi-hop revisions degrade fine lettering).
+5. **Verify the fixes visually:** Once the revised artifact completes, download **only the changed page/slide numbers** as images (`pages=[2, 4]`, using the **post-edit** 1-based page numbers if `add_pages`, `delete_pages`, or `page_order` shifted indices) and inspect them visually (or hand off to a vision model/user) to confirm the fix landed cleanly without introducing new defects.
 
 ---
 

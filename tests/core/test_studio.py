@@ -830,6 +830,7 @@ class TestComicStatusAndExtraction:
             "slide_deck_page_count": None,
             "comic_url": None,
             "comic_page_count": None,
+            "pages": None,
             "download_filename": None,
             "mime_type": None,
             "report_content": None,
@@ -1064,3 +1065,68 @@ class TestInteractiveSiteCore:
         assert artifacts[0]["title"] == "Kids & Science Lab"
         assert artifacts[0]["status"] == "queued"
         assert artifacts[0]["custom_instructions"] == "Build kids lab"
+
+    def test_poll_studio_status_extracts_visual_pages_for_comic_and_slide_deck(self):
+        client = StudioMixin(cookies={"test": "cookie"}, csrf_token="test")
+
+        raw_comic = [None] * 39
+        raw_comic[0] = "comic-1"
+        raw_comic[1] = "Demo Comic"
+        raw_comic[2] = StudioMixin.STUDIO_TYPE_COMIC
+        raw_comic[4] = 3
+        raw_comic[38] = [
+            ["Focus prompt", "en", 6],
+            "Demo Comic",
+            [
+                [
+                    ["https://lh3.googleusercontent.com/c1=w1512-h2688", 1512, 2688],
+                    "Maya discovers comics.",
+                    "PANEL 1\nMaya: Hello!",
+                ]
+            ],
+            "https://contribution.usercontent.google.com/download?id=pdf",
+        ]
+
+        raw_deck = [None] * 17
+        raw_deck[0] = "deck-1"
+        raw_deck[1] = "Demo Deck"
+        raw_deck[2] = StudioMixin.STUDIO_TYPE_SLIDE_DECK
+        raw_deck[4] = 3
+        raw_deck[16] = [
+            ["Deck prompt", "en", 2, 1],
+            "Demo Deck",
+            [
+                [
+                    ["https://lh3.googleusercontent.com/s1=w1376-h768", 1376, 768],
+                    "Intro slide.",
+                    "TITLE SLIDE\nWelcome",
+                ]
+            ],
+            "https://contribution.usercontent.google.com/download?id=deck-pdf",
+            "https://contribution.usercontent.google.com/download?id=deck-pptx",
+        ]
+
+        client._call_rpc = MagicMock(return_value=[[raw_comic, raw_deck]])
+        artifacts = client.poll_studio_status("nb-1")
+        by_id = {a["artifact_id"]: a for a in artifacts}
+
+        assert by_id["comic-1"]["comic_page_count"] == 1
+        assert by_id["comic-1"]["pages"] == [
+            {
+                "page": 1,
+                "width": 1512,
+                "height": 2688,
+                "caption": "Maya discovers comics.",
+                "text": "PANEL 1\nMaya: Hello!",
+            }
+        ]
+        assert by_id["deck-1"]["slide_deck_page_count"] == 1
+        assert by_id["deck-1"]["pages"] == [
+            {
+                "page": 1,
+                "width": 1376,
+                "height": 768,
+                "caption": "Intro slide.",
+                "text": "TITLE SLIDE\nWelcome",
+            }
+        ]

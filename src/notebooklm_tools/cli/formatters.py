@@ -316,6 +316,7 @@ class JsonFormatter(Formatter):
         "slide_deck_page_count",
         "comic_url",
         "comic_page_count",
+        "pages",
         "report_content",
         "download_filename",
         "mime_type",

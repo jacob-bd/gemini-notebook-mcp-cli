@@ -433,11 +433,13 @@ class StudioMixin(BaseClient):
         # [slide_options, title, slides, pdf_url, pptx_url]
         slide_deck_url = None
         slide_deck_page_count = None
+        pages: list[dict[str, Any]] | None = None
         if type_code == self.STUDIO_TYPE_SLIDE_DECK and len(artifact_data) > 16:
             slide_deck_options = artifact_data[16]
             if isinstance(slide_deck_options, list) and len(slide_deck_options) > 0:
                 if len(slide_deck_options) > 2 and isinstance(slide_deck_options[2], list):
                     slide_deck_page_count = len(slide_deck_options[2])
+                    pages = self._extract_studio_visual_pages(slide_deck_options[2])
                 # URL is typically at position 0 in the options
                 if isinstance(slide_deck_options[0], str) and slide_deck_options[0].startswith(
                     "http"
@@ -457,6 +459,7 @@ class StudioMixin(BaseClient):
             if isinstance(comic_payload, list):
                 if len(comic_payload) > 2 and isinstance(comic_payload[2], list):
                     comic_page_count = len(comic_payload[2])
+                    pages = self._extract_studio_visual_pages(comic_payload[2])
                 if (
                     len(comic_payload) > 3
                     and isinstance(comic_payload[3], str)
@@ -665,6 +668,7 @@ class StudioMixin(BaseClient):
             "slide_deck_page_count": slide_deck_page_count,
             "comic_url": comic_url,
             "comic_page_count": comic_page_count,
+            "pages": pages,
             "download_filename": download_filename,
             "mime_type": mime_type,
             "report_content": report_content,
@@ -674,6 +678,31 @@ class StudioMixin(BaseClient):
             "flashcard_count": flashcard_count,
             "duration_seconds": duration_seconds,
         }
+
+    @staticmethod
+    def _extract_studio_visual_pages(raw_pages: list[Any]) -> list[dict[str, Any]] | None:
+        """Extract per-page caption/script metadata for comics and slide decks."""
+        if not raw_pages:
+            return None
+        extracted: list[dict[str, Any]] = []
+        for idx, entry in enumerate(raw_pages, start=1):
+            if not isinstance(entry, list):
+                continue
+            media = entry[0] if entry and isinstance(entry[0], list) else None
+            width = media[1] if media and len(media) > 1 and isinstance(media[1], int) else None
+            height = media[2] if media and len(media) > 2 and isinstance(media[2], int) else None
+            caption = entry[1] if len(entry) > 1 and isinstance(entry[1], str) else None
+            text = entry[2] if len(entry) > 2 and isinstance(entry[2], str) else None
+            extracted.append(
+                {
+                    "page": idx,
+                    "width": width,
+                    "height": height,
+                    "caption": caption,
+                    "text": text,
+                }
+            )
+        return extracted or None
 
     @staticmethod
     def _minimal_studio_artifact(artifact_data: list[Any]) -> dict[str, Any]:
@@ -698,6 +727,7 @@ class StudioMixin(BaseClient):
             "slide_deck_page_count": None,
             "comic_url": None,
             "comic_page_count": None,
+            "pages": None,
             "download_filename": None,
             "mime_type": None,
             "report_content": None,

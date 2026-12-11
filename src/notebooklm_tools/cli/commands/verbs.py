@@ -1081,10 +1081,10 @@ def download_all_verb(
         None, "--types", "-t", help="Comma-separated artifact types (default: all)"
     ),
     slide_format: str = typer.Option(
-        "pdf", "--slide-format", help="Slide deck format: pdf (default), pptx, or png"
+        "pdf", "--slide-format", help="Slide deck format: pdf (default), pptx, png, or jpg"
     ),
     comic_format: str = typer.Option(
-        "pdf", "--comic-format", help="Comic format: pdf (default) or png"
+        "pdf", "--comic-format", help="Comic format: pdf (default), png, or jpg"
     ),
     interactive_format: str = typer.Option(
         "json", "--interactive-format", help="Quiz/flashcards format: json, markdown, or html"
@@ -1167,15 +1167,15 @@ def download_slides_verb(
     output: str | None = typer.Option(None, "--output", "-o", help="Output path"),
     artifact_id: str | None = typer.Option(None, "--id", help="Specific artifact ID"),
     no_progress: bool = typer.Option(False, "--no-progress", help="Disable download progress bar"),
-    format: str = typer.Option("pdf", "--format", "-f", help="Format: pdf, pptx, or png"),
+    format: str = typer.Option("pdf", "--format", "-f", help="Format: pdf, pptx, png, or jpg"),
     pages: str | None = typer.Option(
         None,
         "--pages",
         "-p",
-        help="Specific 1-based slide numbers or ranges for --format png (e.g. '1,3,5' or '2-4')",
+        help="Specific 1-based slide numbers or ranges for --format png/jpg (e.g. '1,3,5' or '2-4')",
     ),
 ) -> None:
-    """Download slide deck (PDF, PPTX, or PNG images)."""
+    """Download slide deck (PDF, PPTX, or PNG/JPG images)."""
     download_slide_deck(
         notebook_id=notebook,
         output=output,
@@ -1205,15 +1205,15 @@ def download_comic_verb(
     output: str | None = typer.Option(None, "--output", "-o", help="Output path"),
     artifact_id: str | None = typer.Option(None, "--id", help="Specific artifact ID"),
     no_progress: bool = typer.Option(False, "--no-progress", help="Disable download progress bar"),
-    format: str = typer.Option("pdf", "--format", "-f", help="Format: pdf (default) or png"),
+    format: str = typer.Option("pdf", "--format", "-f", help="Format: pdf (default), png, or jpg"),
     pages: str | None = typer.Option(
         None,
         "--pages",
         "-p",
-        help="Specific 1-based page numbers or ranges for --format png (e.g. '2' or '1,3-5')",
+        help="Specific 1-based page numbers or ranges for --format png/jpg (e.g. '2' or '1,3-5')",
     ),
 ) -> None:
-    """Download comic (PDF or PNG images)."""
+    """Download comic (PDF or PNG/JPG images)."""
     download_comic(
         notebook_id=notebook,
         output=output,

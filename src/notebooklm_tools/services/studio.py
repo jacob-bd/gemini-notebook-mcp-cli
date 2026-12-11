@@ -117,6 +117,16 @@ class MindMapResult(TypedDict):
     message: str
 
 
+class ArtifactPageInfo(TypedDict):
+    """Per-page metadata for comics and slide decks."""
+
+    page: int
+    width: int | None
+    height: int | None
+    caption: str | None
+    text: str | None
+
+
 class ArtifactInfo(TypedDict, total=False):
     """Studio artifact info."""
 
@@ -139,6 +149,7 @@ class ArtifactInfo(TypedDict, total=False):
     slide_deck_page_count: int | None
     comic_url: str | None
     comic_page_count: int | None
+    pages: list[ArtifactPageInfo] | None
     report_content: str | None
     report_prompt: str | None
     report_language: str | None
@@ -1006,6 +1017,9 @@ def get_studio_status(
             "comic_page_count": raw_artifact.get("comic_page_count")
             if isinstance(raw_artifact.get("comic_page_count"), int)
             or raw_artifact.get("comic_page_count") is None
+            else None,
+            "pages": raw_artifact.get("pages")
+            if isinstance(raw_artifact.get("pages"), list) or raw_artifact.get("pages") is None
             else None,
             "report_content": raw_artifact.get("report_content")
             if isinstance(raw_artifact.get("report_content"), str)

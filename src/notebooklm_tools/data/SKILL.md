@@ -1,6 +1,6 @@
 ---
 name: nlm-skill
-version: "0.19.0"
+version: "0.19.1"
 description: 'Expert guide for the Gemini Notebook (formerly Google NotebookLM) CLI (`nlm`) and MCP server - interfaces for Gemini Notebook. Use this skill when users want to interact with Gemini Notebook programmatically, including: creating/managing notebooks, checking plan usage and quota windows, adding sources (URLs, YouTube, text, Google Drive), generating content (podcasts, reports, interactive reports, interactive sites/web apps, quizzes, flashcards, mind maps, slides, infographics, comics, videos, data tables), conducting research, chatting with sources, or automating Gemini Notebook workflows. Triggers on mentions of "nlm", "notebooklm", "Gemini Notebook", "plan usage", "quota", "podcast generation", "audio overview", "comic", "interactive site", "interactive app", "make me a site", "web app", "interactive report", "lesson report", "refactor document", "critique draft", or any Gemini Notebook-related automation task.'
 ---
 
@@ -501,33 +501,59 @@ contract.
    `references/studio-prompting-guide.md`) or ask one focused clarifying question.
    Then call `studio_create(notebook_id, artifact_type="comic", confirm=True, ...)`.
 2. Generation takes several minutes. Poll `studio_status` about once a minute until
-   the comic goes `queued` → `completed` (or `failed`). Detailed status includes
-   `comic_url` and `comic_page_count`.
-3. Download as PDF (`comic_format="pdf"`, default) or **per-page PNG images**
-   (`comic_format="png"`, optional `pages=[2, 4]`):
+   the comic goes `queued` → `completed` (or `failed`). Detailed status
+   (`include_details=True` / CLI `--full`) includes `comic_url`, `comic_page_count`,
+   and per-page `pages` metadata (`caption` + full intended panel script `text`).
+3. Download as PDF (`comic_format="pdf"`, default) or **per-page images**
+   (`comic_format="jpg"` or `"png"`, optional `pages=[2, 4]`):
    - PDF: `download_artifact(artifact_type="comic", output_path="comic.pdf", artifact_id=..., wait=True, wait_timeout=1200)` or `nlm download comic <nb-id> --id <comic-id>`.
-   - PNGs (best for AI visual review — no PDF conversion needed): `download_artifact(artifact_type="comic", output_path="comic_pages", comic_format="png", artifact_id=...)` or `nlm download comic <nb-id> --id <comic-id> --format png --pages 1,3`.
+   - Images (best for AI visual review — no PDF conversion needed): use `"jpg"` for
+     ~6× smaller full-resolution JPEGs (~1 MB, stays under 5 MB vision API limits) or
+     `"png"` for lossless PNGs:
+     `download_artifact(artifact_type="comic", output_path="comic_pages", comic_format="jpg", artifact_id=...)`
+     or `nlm download comic <nb-id> --id <comic-id> --format jpg --pages 1,3`.
 
 For use-case presets, two-step script grounding, and prompt advice, read the Comic
 section in `references/studio-prompting-guide.md`.
 
 **Reviewing & revising comics or slide decks:** When a user asks you to review a
-generated comic or slide deck for hallucinations, typos, or visual slop:
+generated comic or slide deck for hallucinations, typos, or visual slop, follow this
+two-pass rule:
 
-1. Download the pages/slides directly as PNGs (`comic_format="png"` or
-   `slide_deck_format="png"`). Never convert a PDF to images first.
-2. Inspect the PNGs against the notebook sources, report issues by 1-based page/slide
-   number, and propose targeted fixes.
-3. On approval, call `studio_revise(notebook_id, artifact_id, ..., confirm=True)` to
-   fix only the affected pages/slides (creates a NEW artifact; the original is unchanged).
-   All page/slide numbers start at 1 (`comic_page_count` / `slide_deck_page_count` in
-   `studio_status`). For comics, combine any of these in one call:
+1. **Pass 1 — Script & fact audit (any model):** Call
+   `studio_status(notebook_id, artifact_id=..., include_details=True)` to inspect the
+   per-page `pages` list (`caption` + full intended panel/slide `text`) against the
+   notebook sources. This catches factual errors, missing steps, and wrong names before
+   downloading images — and lets you target specific `pages=[...]` when fixing a known
+   slide/page.
+2. **Pass 2 — Visual & lettering QA (vision capability required):**
+   - **Never fake a visual check:** `caption` and `text` are generation metadata, **not
+     OCR of rendered pixels** — they will NOT catch garbled lettering, miswired diagrams,
+     or art slop.
+   - **If you have vision:** Download the pages/slides directly as images
+     (`comic_format="jpg"` / `"png"` or `slide_deck_format="jpg"` / `"png"` — prefer
+     `"jpg"` for comics to stay well under 5 MB vision API limits; never convert a PDF
+     to images first), open them, and check both the artwork and the rendered text
+     against the intended `text` and notebook sources.
+   - **If you do NOT have vision:** Either pass the downloaded image paths + intended
+     `text` checklist to a vision-capable tool/subagent, OR stop after Pass 1 + image
+     download and tell the user plainly: *"I verified the page scripts against your
+     sources, but I cannot view images directly — I saved the pages to `<path>` for your
+     visual check; tell me which page numbers have visual/text issues and I'll revise them."*
+3. **Revise only affected pages/slides (on approval):** Call
+   `studio_revise(notebook_id, artifact_id, ..., confirm=True)` to fix only the affected
+   pages/slides (creates a NEW artifact; the original is unchanged). All page/slide
+   numbers start at 1 (`comic_page_count` / `slide_deck_page_count` in `studio_status`).
+   For comics, combine any of these in one call:
    - `slide_instructions=[{"slide": 2, "instruction": "Make it night time"}]` changes a page
    - `add_pages=[{"after": 2, "instruction": "The seal waves goodbye"}]` (`after: 0` = new first page)
    - `delete_pages=[4]`
    - `page_order=[3, 1, 2]` lists every kept page in its new order
-4. Once the revised artifact completes, re-download ONLY the revised page/slide
-   numbers as PNGs (`pages=[2]`) to verify the fixes visually.
+4. **Verify the fixes visually:** Once the revised artifact completes, re-download ONLY
+   the revised page/slide numbers (`pages=[2]`) as images and inspect them visually (or
+   hand off to a vision model/user). Note: if you used `add_pages`, `delete_pages`, or
+   `page_order`, 1-based page numbers shift on the new artifact — pass the **post-edit**
+   page numbers to `pages=[...]`.
 
 CLI: `nlm comic revise <nb-id> <comic-id> --page '2 Make it night time' --add '2 ...' --delete 4 --order 3,1,2 --confirm`.
 Only a completed comic or slide deck can be revised.
@@ -541,8 +567,8 @@ loop. Do not start a second comic just because the first is still generating.
 
 - Requires `artifact_id` (from `studio_status`) and `slide_instructions`
 - Creates a NEW artifact — the original is not modified
-- Slide numbers are 1-based (slide 1 = first slide; check `slide_deck_page_count` in `studio_status`)
-- Download per-slide PNGs (`slide_deck_format="png"`, optional `pages`) before/after revising to inspect and verify fixes
+- Slide numbers are 1-based (slide 1 = first slide; check `slide_deck_page_count` and per-slide `pages` scripts in `studio_status(include_details=True)`)
+- Download per-slide images (`slide_deck_format="jpg"` or `"png"`, optional `pages`) before/after revising to inspect and verify fixes visually
 - Poll `studio_status` after calling to check when the new deck is ready
 
 **Interactive Sites (`artifact_type="site"`):** Builds a standalone, self-contained HTML web application grounded in notebook sources (~2–5 minutes; 18+ Google accounts). **ALWAYS read [references/interactive-sites-guide.md](references/interactive-sites-guide.md) before creating or revising a site.**
@@ -743,9 +769,9 @@ nlm download report <nb-id> --output report.md
 nlm download file <nb-id> --id <artifact-id> --output export.bin  # Generic type-10 file export
 nlm download slide-deck <nb-id> --output slides.pdf                  # PDF (default)
 nlm download slide-deck <nb-id> --output slides.pptx --format pptx   # PPTX
-nlm download slide-deck <nb-id> --output slides_png --format png     # Per-slide PNGs (optional --pages 1,3-5)
+nlm download slide-deck <nb-id> --output slides_img --format jpg     # Per-slide JPGs/PNGs (optional --pages 1,3-5)
 nlm download comic <nb-id> --output comic.pdf                        # Comic PDF (wait until generated)
-nlm download comic <nb-id> --output comic_pages --format png         # Per-page PNGs (optional --pages 2,4)
+nlm download comic <nb-id> --output comic_pages --format jpg         # Per-page JPGs (~1 MB) or --format png (lossless); optional --pages 2,4
 nlm download site <nb-id> --output app.html                      # Interactive site (HTML)
 nlm download quiz <nb-id> --output quiz.html --format html    # Also: json, markdown
 nlm download all <nb-id> -d ./exports                          # Every completed artifact

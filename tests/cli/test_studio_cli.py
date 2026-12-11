@@ -492,13 +492,35 @@ def test_download_comic_png_default_dir_and_pages(runner):
     )
 
 
+def test_download_comic_jpg_default_dir_and_pages(runner):
+    from notebooklm_tools.cli.commands.download import app as download_cli
+
+    with patch("notebooklm_tools.cli.commands.download._streaming_download") as streaming:
+        result = runner.invoke(
+            download_cli, ["comic", "nb-1", "--format", "jpg", "--pages", "2-3", "--no-progress"]
+        )
+
+    assert result.exit_code == 0, result.output
+    streaming.assert_called_once_with(
+        "nb-1",
+        "comic",
+        None,
+        None,
+        True,
+        "comic_pages",
+        "Downloading comic",
+        comic_format="jpg",
+        pages="2-3",
+    )
+
+
 def test_download_comic_rejects_pages_without_png(runner):
     from notebooklm_tools.cli.commands.download import app as download_cli
 
     result = runner.invoke(download_cli, ["comic", "nb-1", "--pages", "1"])
 
     assert result.exit_code != 0
-    assert "--pages is only supported with --format png" in result.output
+    assert "--pages is only supported with --format png or jpg" in result.output
 
 
 def test_comic_revise_passes_page_changes(runner):

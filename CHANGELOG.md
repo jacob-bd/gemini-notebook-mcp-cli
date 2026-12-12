@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.3] - 2026-12-12
+
+### Security
+
+- Updated eight locked dependencies to address 71 PyPI advisories in environments installed from the repository lockfile. Thanks to [Samuel Rojas (@samuelrojas-dev)](https://github.com/samuelrojas-dev) for contributing the update ([#445](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/445)).
+
 ## [0.19.2] - 2026-12-11
 
 ### Changed

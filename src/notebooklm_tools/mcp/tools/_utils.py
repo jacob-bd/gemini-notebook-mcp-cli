@@ -232,12 +232,17 @@ def maybe_attach_mcp_notice(result: Any) -> None:
     mark_mcp_notice_shown()
 
 
-def maybe_attach_active_profile_note(result: Any, tool_name: str) -> None:
-    """Say which account is in use while a session profile switch is active.
+_MULTI_PROFILE_CREATE_TOOLS = frozenset({"notebook_create", "studio_create"})
 
-    Only when several profiles are saved: with one profile a switch is meaningless, and
-    on the saved default there is nothing surprising to report. The server may be shared
-    by several chats, so every result carries the note until the switch is cleared.
+
+def maybe_attach_active_profile_note(result: Any, tool_name: str) -> None:
+    """Attach active account visibility when multiple profiles exist.
+
+    - While a session profile switch is active, every tool result carries
+      ``active_profile_note`` so shared-server chats know which account is used.
+    - On create mutations (``notebook_create``, ``studio_create``) when 2+ profiles
+      are saved, always include ``active_profile`` (name only) so the agent can
+      answer which account was used without an extra ``profile(action="list")`` call.
     """
     if not isinstance(result, dict) or tool_name == "profile":
         return
@@ -249,9 +254,13 @@ def maybe_attach_active_profile_note(result: Any, tool_name: str) -> None:
             get_session_profile,
         )
 
-        if not get_session_profile() or len(saved_profile_names()) < 2:
+        if len(saved_profile_names()) < 2:
             return
         active = get_config().auth.default_profile
+        if tool_name in _MULTI_PROFILE_CREATE_TOOLS and result.get("status") == "success":
+            result.setdefault("active_profile", active)
+        if not get_session_profile():
+            return
         result["active_profile_note"] = (
             f"Using profile '{active}' because of a session switch (saved default: "
             f"'{get_saved_default_profile()}'). If the user has not been told which account "

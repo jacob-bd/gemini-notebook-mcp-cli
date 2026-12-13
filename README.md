@@ -540,9 +540,11 @@ nlm skill package --output ~/Desktop
 ```
 
 Then in Claude Desktop (or claude.ai) open **Customize → Skills → Add**, pick
-`nlm-skill.zip`, and turn the skill on. Re-upload after updating `nlm` to get
-the latest skill. The MCP for Chat and Cowork comes from the normal Claude
-Desktop connection (`nlm setup` → **Add the MCP**).
+`nlm-skill.zip`, and turn the skill on. `nlm skill update` only updates local
+skill folders (such as Claude Code / Desktop's **Code** tab); after upgrading
+`nlm`, run `nlm skill package` (or `nlm skill update --package`) and re-upload
+the new zip for Chat, Cowork, and claude.ai. The MCP for Chat and Cowork comes
+from the normal Claude Desktop connection (`nlm setup` → **Add the MCP**).
 
 ### Remove from a tool
 

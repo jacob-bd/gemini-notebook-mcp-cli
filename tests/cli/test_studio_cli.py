@@ -447,6 +447,7 @@ def test_download_comic_verb_delegates_to_download_comic(runner):
         no_progress=True,
         format="png",
         pages="2,4",
+        uniform=False,
     )
 
 
@@ -467,6 +468,7 @@ def test_download_comic_uses_pdf_default_filename(runner):
         "Downloading comic",
         comic_format="pdf",
         pages=None,
+        uniform_pages=False,
     )
 
 
@@ -489,6 +491,7 @@ def test_download_comic_png_default_dir_and_pages(runner):
         "Downloading comic",
         comic_format="png",
         pages="2-3",
+        uniform_pages=False,
     )
 
 
@@ -511,7 +514,21 @@ def test_download_comic_jpg_default_dir_and_pages(runner):
         "Downloading comic",
         comic_format="jpg",
         pages="2-3",
+        uniform_pages=False,
     )
+
+
+def test_download_comic_uniform_flag_and_validation(runner):
+    from notebooklm_tools.cli.commands.download import app as download_cli
+
+    with patch("notebooklm_tools.cli.commands.download._streaming_download") as streaming:
+        ok = runner.invoke(download_cli, ["comic", "nb-1", "--uniform", "--no-progress"])
+    assert ok.exit_code == 0, ok.output
+    assert streaming.call_args.kwargs["uniform_pages"] is True
+
+    bad = runner.invoke(download_cli, ["comic", "nb-1", "--format", "jpg", "--uniform"])
+    assert bad.exit_code != 0
+    assert "--uniform is only supported with --format pdf" in bad.output
 
 
 def test_download_comic_rejects_pages_without_png(runner):

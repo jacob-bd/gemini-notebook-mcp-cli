@@ -99,6 +99,10 @@ class DownloadResult(_DownloadResultBase, total=False):
     files: list[str]
     page_count: int
     pages: list[PageDownloadItem]
+    mixed_page_sizes: bool
+    uniform_pages_applied: bool
+    scaled_page_count: int
+    page_size_hint: str
 
 
 class DownloadAllItem(TypedDict):
@@ -452,6 +456,97 @@ def download_sync(
     return {"artifact_type": artifact_type, "path": saved_path}
 
 
+def normalize_pdf_page_sizes(
+    pdf_path: Path,
+    *,
+    uniform_pages: bool = False,
+) -> dict[str, Any]:
+    """Inspect a PDF for mixed page sizes and optionally scale smaller pages uniformly.
+
+    Google's comic PDF export embeds revised pages at half resolution, causing
+    viewers to jump in zoom between pages. When ``uniform_pages=True``, smaller
+    pages are scaled up in-place (atomically via a temp file) to match the
+    largest page box without re-encoding image streams.
+    """
+    if not pdf_path.is_file():
+        if uniform_pages:
+            raise ServiceError(
+                f"Cannot normalize missing PDF: {pdf_path}",
+                user_message="Downloaded PDF could not be opened for page normalization.",
+            )
+        return {}
+
+    try:
+        from pypdf import PdfReader, PdfWriter
+
+        reader = PdfReader(str(pdf_path))
+        page_count = len(reader.pages)
+        if page_count == 0:
+            meta: dict[str, Any] = {"page_count": 0, "mixed_page_sizes": False}
+            if uniform_pages:
+                meta["uniform_pages_applied"] = False
+            return meta
+
+        dims = [(float(page.mediabox.width), float(page.mediabox.height)) for page in reader.pages]
+        widths = [w for w, _ in dims]
+        heights = [h for _, h in dims]
+        mixed = (max(widths) - min(widths) > 1.0) or (max(heights) - min(heights) > 1.0)
+
+        if not mixed:
+            meta = {"page_count": page_count, "mixed_page_sizes": False}
+            if uniform_pages:
+                meta["uniform_pages_applied"] = False
+            return meta
+
+        if not uniform_pages:
+            return {
+                "page_count": page_count,
+                "mixed_page_sizes": True,
+                "page_size_hint": (
+                    "Mixed page sizes detected (e.g. half-resolution revised pages). "
+                    "Re-download with uniform_pages=True (CLI: --uniform) to normalize "
+                    "all pages to a uniform page box."
+                ),
+            }
+
+        target_w, target_h = max(dims, key=lambda pair: pair[0] * pair[1])
+        writer = PdfWriter()
+        scaled_count = 0
+        for page, (w, h) in zip(reader.pages, dims, strict=True):
+            if w > 0 and h > 0 and (abs(w - target_w) > 1.0 or abs(h - target_h) > 1.0):
+                page.scale_to(target_w, target_h)
+                scaled_count += 1
+            writer.add_page(page)
+
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=f".{pdf_path.name}.", suffix=".uniform.pdf", dir=pdf_path.parent
+        )
+        os.close(fd)
+        try:
+            with open(tmp_name, "wb") as fh:
+                writer.write(fh)
+            os.replace(tmp_name, pdf_path)
+        except BaseException:
+            Path(tmp_name).unlink(missing_ok=True)
+            raise
+
+        return {
+            "page_count": page_count,
+            "mixed_page_sizes": False,
+            "uniform_pages_applied": True,
+            "scaled_page_count": scaled_count,
+        }
+    except ServiceError:
+        raise
+    except Exception as exc:
+        if uniform_pages:
+            raise ServiceError(
+                f"Failed to normalize comic PDF page sizes: {exc}",
+                user_message="Downloaded the comic PDF, but could not normalize its page sizes.",
+            ) from exc
+        return {}
+
+
 async def _download_once_async(
     client: NotebookLMClient,
     notebook_id: str,
@@ -463,6 +558,7 @@ async def _download_once_async(
     slide_deck_format: str,
     comic_format: str = "pdf",
     pages: list[int] | None = None,
+    uniform_pages: bool = False,
 ) -> DownloadResult:
     """Attempt one artifact download without readiness polling."""
     try:
@@ -559,7 +655,11 @@ async def _download_once_async(
             debug_code="artifact_not_ready",
         )
 
-    return {"artifact_type": artifact_type, "path": saved}
+    result: DownloadResult = {"artifact_type": artifact_type, "path": saved}
+    if artifact_type == "comic" and comic_format == "pdf":
+        pdf_meta = normalize_pdf_page_sizes(Path(saved), uniform_pages=uniform_pages)
+        result.update(pdf_meta)  # type: ignore[typeddict-item]
+    return result
 
 
 async def download_async(
@@ -574,6 +674,7 @@ async def download_async(
     comic_format: str = "pdf",
     pages: Sequence[int] | str | None = None,
     *,
+    uniform_pages: bool = False,
     enforce_root: bool = False,
     wait: bool = False,
     wait_timeout: float = 180.0,
@@ -636,6 +737,11 @@ async def download_async(
                 "pages is only supported when downloading a comic or slide_deck with format='png' or 'jpg'."
             )
 
+    if uniform_pages and not (artifact_type == "comic" and comic_format == "pdf"):
+        raise ValidationError(
+            "uniform_pages is only supported when downloading a comic with format='pdf'."
+        )
+
     if wait and wait_timeout < 0:
         raise ValidationError("wait_timeout must be greater than or equal to 0.")
     if wait and poll_interval <= 0:
@@ -655,6 +761,7 @@ async def download_async(
                 slide_deck_format,
                 comic_format=comic_format,
                 pages=parsed_pages,
+                uniform_pages=uniform_pages,
             )
         except ServiceError as e:
             if not wait or e.debug_code != "artifact_not_ready":

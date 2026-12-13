@@ -43,9 +43,10 @@ def _env_bool(name: str, default: bool = False) -> bool:
 # Initialize MCP server
 mcp = FastMCP(
     name="gemini-notebook-mcp",
-    instructions="""Gemini Notebook MCP - Access Gemini Notebook (notebook.google.com).
+    instructions=f"""Gemini Notebook MCP - Access Gemini Notebook (notebook.google.com).
 
 **Auth:** If you get authentication errors, run `nlm login` via your Bash/terminal tool. This is the automated authentication method that handles everything. Only use save_auth_tokens as a fallback if the CLI fails.
+**Skill version:** Server is v{__version__}. If your loaded nlm-skill frontmatter version is older than {__version__}, tell the user once to update it (`nlm skill package` and re-upload for Claude Desktop Chat/Cowork or claude.ai, or `nlm skill update` for local tools) and check tool docstrings for newer features.
 **Account Switching:** Call the `profile` tool (action=list, then action=switch with name=<profile>). The switch lasts until this MCP server restarts and may apply to other open chats if the app shares one server; add make_default=true only when the user asks to change their default account. `nlm login switch <profile>` in a terminal changes the saved default.
 **Confirmation:** Tools with confirm param require user approval before setting confirm=True.
 **Studio:** After creating audio/video/infographic/slides/comic/site, poll studio_status for completion. Comics take 2-15 minutes; interactive sites take 2-5 minutes.

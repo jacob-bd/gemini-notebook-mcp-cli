@@ -17,11 +17,16 @@ def download_artifact(
     slide_deck_format: str = "pdf",
     comic_format: str = "pdf",
     pages: list[int] | str | None = None,
+    uniform_pages: bool = False,
     wait: bool = False,
     wait_timeout: float = 180.0,
     poll_interval: float = 5.0,
 ) -> ResultDict:
     """Download any NotebookLM artifact to a file (or directory of PNG/JPG images).
+
+    Downloads are staged atomically and are idempotent (re-running overwrites
+    the same destination cleanly, so it is safe to retry after a client or
+    bridge timeout).
 
     Unified download tool replacing 9 separate download tools.
     Supports all artifact types: audio, video, report, mind_map, slide_deck,
@@ -40,13 +45,16 @@ def download_artifact(
             - data_table_xlsx: Data Table Excel export (XLSX)
             - file: Generic Studio file export
             - site: Interactive site / web app (HTML). Sites take 2-5 minutes to
-              generate, so use wait=True with wait_timeout>=600 right after creating one.
+              generate. Poll studio_status on short calls, then download with wait=False
+              once completed (or use wait=True only on hosts without short per-call timeouts).
             - quiz: Quiz (json|markdown|html)
             - flashcards: Flashcards (json|markdown|html)
             - comic: Comic (PDF, or per-page images via comic_format="png"|"jpg"; "jpg"
               downloads ~6x smaller full-res JPEGs that stay under 5 MB vision API caps).
-              Comics take 2-15 minutes to generate, so use wait=True with wait_timeout>=1200
-              right after creating one.
+              Comics take 2-15 minutes to generate. On bridged/remote MCP clients with
+              short per-call timeouts (~60-140s), poll studio_status every 60-90s and
+              call download_artifact with wait=False once completed instead of a long
+              wait_timeout.
         output_path: Where to save the file (or output directory for image page sets),
             relative to the download directory (e.g. "podcast.m4a", "comic_pages",
             or "comic_page_2.jpg"). Downloads are confined to that directory; a path
@@ -61,7 +69,12 @@ def download_artifact(
         pages: Optional 1-based page/slide numbers (e.g. [2, 4] or "2,4-5") to
             download when comic_format or slide_deck_format is "png" or "jpg".
             Omit to download all pages/slides.
-        wait: Poll while the artifact download is still propagating
+        uniform_pages: For comic PDF only: when True, scales any smaller (e.g.
+            half-resolution revised) pages up to the largest page box locally so
+            every page renders at a uniform size in PDF viewers.
+        wait: Poll while the artifact download is still propagating. Avoid long waits
+            on bridged/remote MCP clients with short per-call tool timeouts; prefer
+            polling studio_status and calling download_artifact with wait=False once ready.
         wait_timeout: Service polling budget when ``wait`` is enabled; internal
             CDN retries and the file transfer can extend total wall time
         poll_interval: Seconds between readiness checks
@@ -69,10 +82,12 @@ def download_artifact(
     Returns:
         dict with status and saved file path (plus files, page_count, and per-page
         metadata including caption and full intended script text — note that text/caption
-        are generation metadata, not OCR of rendered pixels)
+        are generation metadata, not OCR of rendered pixels; comic PDF downloads also
+        report mixed_page_sizes and uniform_pages_applied when applicable)
 
     Example:
         download_artifact(notebook_id="abc123", artifact_type="audio", output_path="podcast.m4a")
+        download_artifact(notebook_id="abc123", artifact_type="comic", output_path="comic.pdf", uniform_pages=True)
         download_artifact(notebook_id="abc123", artifact_type="comic", output_path="comic_pages", comic_format="jpg")
         download_artifact(notebook_id="abc123", artifact_type="comic", output_path="page2.png", comic_format="png", pages=[2])
         download_artifact(notebook_id="abc123", artifact_type="slide_deck", output_path="slides_jpg", slide_deck_format="jpg", pages="1,4-5")
@@ -90,6 +105,7 @@ def download_artifact(
                 slide_deck_format=slide_deck_format,
                 comic_format=comic_format,
                 pages=pages,
+                uniform_pages=uniform_pages,
                 wait=wait,
                 wait_timeout=wait_timeout,
                 poll_interval=poll_interval,

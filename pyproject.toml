@@ -40,6 +40,7 @@ dependencies = [
     "keyring>=24.0.0",
     "cryptography>=42.0.0",
     "filelock>=3.13.0",
+    "pypdf>=5.0.0,<7.0",
 ]
 
 

@@ -1212,6 +1212,11 @@ def download_comic_verb(
         "-p",
         help="Specific 1-based page numbers or ranges for --format png/jpg (e.g. '2' or '1,3-5')",
     ),
+    uniform: bool = typer.Option(
+        False,
+        "--uniform",
+        help="Normalize mixed PDF page sizes (e.g. half-res revised pages) to a uniform page box",
+    ),
 ) -> None:
     """Download comic (PDF or PNG/JPG images)."""
     download_comic(
@@ -1221,6 +1226,7 @@ def download_comic_verb(
         no_progress=no_progress,
         format=format,
         pages=pages,
+        uniform=uniform,
     )
 
 

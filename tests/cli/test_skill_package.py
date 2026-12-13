@@ -131,3 +131,56 @@ def test_cli_package_failure_exits_1(tmp_path, monkeypatch):
     result = CliRunner().invoke(main_app, ["skill", "package", "--output", str(tmp_path)])
     assert result.exit_code == 1
     assert "bad frontmatter" in result.output
+
+
+def test_record_and_read_packaged_skill_state(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOTEBOOKLM_MCP_CLI_PATH", str(tmp_path / "storage"))
+    assert sp.get_packaged_skill_state() is None
+    zip_path = tmp_path / "nlm-skill.zip"
+    sp.record_packaged_skill(zip_path, version="0.15.0")
+    state = sp.get_packaged_skill_state()
+    assert state is not None
+    assert state["version"] == "0.15.0"
+    assert state["path"] == str(zip_path)
+    assert state["packaged_at"].endswith("Z")
+
+
+def test_skill_update_warns_when_packaged_zip_is_outdated(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOTEBOOKLM_MCP_CLI_PATH", str(tmp_path / "storage"))
+    monkeypatch.setattr(sp, "reveal_in_file_manager", lambda p: False)
+    sp.record_packaged_skill(tmp_path / "nlm-skill.zip", version="0.15.0")
+
+    from notebooklm_tools.cli.commands import skill as skill_cmd
+
+    monkeypatch.setattr(skill_cmd, "check_install_status", lambda t, lvl: (False, None))
+    result = CliRunner().invoke(main_app, ["skill", "update"])
+    assert result.exit_code == 0, result.output
+    assert "0.15.0" in result.output
+    assert "nlm skill package" in result.output
+
+
+def test_skill_update_with_package_flag_rebuilds_and_records_zip(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOTEBOOKLM_MCP_CLI_PATH", str(tmp_path / "storage"))
+    monkeypatch.setattr(sp, "default_output_dir", lambda: tmp_path)
+
+    from notebooklm_tools.cli.commands import skill as skill_cmd
+
+    monkeypatch.setattr(skill_cmd, "check_install_status", lambda t, lvl: (False, None))
+    result = CliRunner().invoke(main_app, ["skill", "update", "--package"])
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "nlm-skill.zip").is_file()
+    state = sp.get_packaged_skill_state()
+    assert state is not None
+    assert state["version"] == __version__
+
+
+def test_skill_list_mentions_claude_upload_split(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOTEBOOKLM_MCP_CLI_PATH", str(tmp_path / "storage"))
+
+    from notebooklm_tools.cli.commands import skill as skill_cmd
+
+    monkeypatch.setattr(skill_cmd, "check_install_status", lambda t, lvl: (False, None))
+    result = CliRunner().invoke(main_app, ["skill", "list"])
+    assert result.exit_code == 0, result.output
+    assert "Claude Desktop Chat/Cowork" in result.output
+    assert "nlm skill package" in result.output

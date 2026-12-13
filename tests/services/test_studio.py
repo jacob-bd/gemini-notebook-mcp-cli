@@ -1262,3 +1262,31 @@ def test_get_studio_status_exposes_pages_only_when_include_details_is_true(mock_
 
     lean = get_studio_status(mock_client, "nb-1", include_details=False)
     assert "pages" not in lean["artifacts"][0]
+
+
+def test_get_studio_status_includes_elapsed_seconds_for_active_artifacts(mock_client):
+    from datetime import UTC, datetime, timedelta
+
+    five_min_ago = (datetime.now(UTC) - timedelta(seconds=305)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    mock_client.poll_studio_status.return_value = [
+        {
+            "artifact_id": "comic-queued",
+            "type": "comic",
+            "title": "Queued Comic",
+            "status": "queued",
+            "created_at": five_min_ago,
+        },
+        {
+            "artifact_id": "comic-done",
+            "type": "comic",
+            "title": "Done Comic",
+            "status": "completed",
+            "created_at": five_min_ago,
+        },
+    ]
+    mock_client.list_mind_maps.return_value = []
+
+    lean = get_studio_status(mock_client, "nb-1", include_details=False)
+    by_id = {a["artifact_id"]: a for a in lean["artifacts"]}
+    assert 300 <= by_id["comic-queued"]["elapsed_seconds"] <= 330
+    assert "elapsed_seconds" not in by_id["comic-done"]

@@ -904,6 +904,33 @@ def list_tools() -> None:
         console.print(
             f"[yellow]⚠  Some skills are outdated (current: v{__version__}). Run 'nlm skill update' to update all.[/yellow]"
         )
+    _print_upload_skill_notice()
+
+
+def _print_upload_skill_notice() -> None:
+    """Remind users that Claude Desktop Chat/Cowork and claude.ai require manual zip upload."""
+    from notebooklm_tools.cli import skill_package as sp
+
+    state = sp.get_packaged_skill_state()
+    if state is not None:
+        packaged_ver = state["version"]
+        if packaged_ver != __version__:
+            console.print(
+                f"[yellow]⚠  Claude Desktop Chat/Cowork and claude.ai are not updated locally "
+                f"(last packaged nlm-skill.zip: v{packaged_ver}, current: v{__version__}). "
+                f"Run 'nlm skill package' and re-upload.[/yellow]"
+            )
+            return
+        console.print(
+            f"[dim]Claude Desktop Chat/Cowork & claude.ai upload zip: v{packaged_ver} "
+            "(re-upload in Customize → Skills → Add if not yet uploaded).[/dim]"
+        )
+        return
+
+    console.print(
+        "[dim]Note: Claude Desktop Chat/Cowork and claude.ai do not read local skill folders — "
+        "run 'nlm skill package' and upload nlm-skill.zip in Customize → Skills → Add.[/dim]"
+    )
 
 
 def _update_single_tool(tool: str, level: str) -> bool:
@@ -935,12 +962,22 @@ def update(
         help="Tool to update (omit to update all outdated skills)",
         shell_complete=complete_tool_name,
     ),
+    package_zip: bool = typer.Option(
+        False,
+        "--package",
+        help="Also rebuild nlm-skill.zip for Claude Desktop Chat/Cowork and claude.ai",
+    ),
 ) -> None:
     """
-    Update outdated skills to the current version.
+    Update outdated local skills to the current version.
+
+    Note: Claude Desktop Chat/Cowork and claude.ai load uploaded account skills,
+    not local folders. Pass --package (or run 'nlm skill package') to rebuild
+    nlm-skill.zip for manual re-upload.
 
     Examples:
-        nlm skill update              # Update all outdated skills
+        nlm skill update              # Update all outdated local skills
+        nlm skill update --package    # Also rebuild nlm-skill.zip for Claude upload
         nlm skill update claude-code  # Update just Claude Code
     """
     if tool and tool not in TOOL_CONFIGS:
@@ -996,6 +1033,22 @@ def update(
         else:
             console.print("[dim]No installed skills found to update.[/dim]")
 
+    if package_zip:
+        from notebooklm_tools.cli import skill_package as sp
+
+        try:
+            zip_path = sp.build_skill_zip(sp.default_output_dir())
+        except (OSError, ValueError) as exc:
+            console.print(f"[red]Error:[/red] Could not create the skill file: {exc}")
+            raise typer.Exit(1) from exc
+        sp.record_packaged_skill(zip_path)
+        lines = sp.upload_instructions(zip_path)
+        console.print(f"[green]✓[/green] {lines[0]}")
+        for line in lines[1:]:
+            console.print(f"  {line}")
+    elif not tool:
+        _print_upload_skill_notice()
+
 
 @app.command("show")
 def show() -> None:
@@ -1036,6 +1089,7 @@ def package(
     except (OSError, ValueError) as exc:
         console.print(f"[red]Error:[/red] Could not create the skill file: {exc}")
         raise typer.Exit(1) from exc
+    sp.record_packaged_skill(zip_path)
     lines = sp.upload_instructions(zip_path)
     console.print(f"[green]✓[/green] {lines[0]}")
     for line in lines[1:]:

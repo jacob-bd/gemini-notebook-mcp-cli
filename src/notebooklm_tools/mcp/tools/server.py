@@ -212,6 +212,7 @@ def server_info() -> dict[str, Any]:
     Returns:
         dict with version info:
         - version: Current installed version
+        - recommended_skill_version: Minimum nlm-skill version matching this server's features
         - latest_version: Latest version on PyPI (or None if check failed)
         - update_available: True if a newer version is available
         - auth_status: configured | stale | unverified | not_configured | error
@@ -232,6 +233,7 @@ def server_info() -> dict[str, Any]:
     info: dict[str, Any] = {
         "status": "success",
         "version": __version__,
+        "recommended_skill_version": __version__,
         "latest_version": latest,
         "update_available": update_available,
         "auth_status": _check_auth_status(),

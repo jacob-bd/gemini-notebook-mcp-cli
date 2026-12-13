@@ -496,26 +496,40 @@ contract.
 | Story direction | `focus_prompt` | `--focus` (no `-f`) | optional text, max 5000 characters |
 | Sources | `source_ids` | `--source-ids` / `-s` | all notebook sources if omitted |
 
-1. If the user names a specific use case or wants to optimize the comic, suggest a
-   concrete creative direction (style, length, orientation, character/arc — see
-   `references/studio-prompting-guide.md`). If the user did not specify a length
-   (`one_page`, `medium` ~5 pages, or `long` ~12 pages) or key creative details, confirm
-   them in one crisp message before calling `studio_create(notebook_id, artifact_type="comic", confirm=True, ...)`.
-2. Generation takes several minutes. Poll `studio_status` about once a minute until
-   the comic goes `queued` → `completed` (or `failed`). Detailed status
+1. **Intake & feasibility check:** If the user names a specific use case or wants to
+   optimize the comic, suggest a concrete creative direction (style, length, orientation,
+   character/arc — see `references/studio-prompting-guide.md`). Confirm missing length
+   (**no `short` tier**: `one_page` = 1 page, `medium` = ~5 pages, `long` = ~12 pages)
+   or key creative details in one crisp message before calling
+   `studio_create(notebook_id, artifact_type="comic", confirm=True, ...)`.
+   - **Style feasibility pre-check:** `comic_style` only supports `default | watercolor |
+     kawaii | fantasy` — `focus_prompt` cannot force black-and-white/monochrome, manga
+     screentone, photoreal, or a specific artist's look. Warn the user *before*
+     generating, recommend the closest theme (`default` for cleanest lettering; `fantasy`
+     for gritty adventure), and mention local grayscale conversion only if strict B&W is
+     required.
+   - **Fiction & kid-safe source scoping:** For original fiction comics, scope
+     `source_ids` to the story-bible / script text source. Don't mix style-reference web
+     research into plot sources (it won't change the renderer and can leak unwanted
+     plot/tone); for younger readers, drop forums, fan wikis, and mature reviews.
+2. **Polling (short calls for bridged/remote clients):** Generation takes 2–15 minutes.
+   Poll `studio_status` on short calls every 60–90 s (`elapsed_seconds` tracks wait
+   time while `queued`/`in_progress`) until `completed` or `failed`. Never rely on a
+   long `download_artifact(..., wait=True, wait_timeout=1200)` through bridged/remote
+   MCP clients that enforce ~60–140 s per-call timeouts. Detailed status
    (`include_details=True` / CLI `--full`) includes `comic_url`, `comic_page_count`,
-   and per-page `pages` metadata (`caption` + full intended panel script `text`).
-3. Download as PDF (`comic_format="pdf"`, default) or **per-page images**
-   (`comic_format="jpg"` or `"png"`, optional `pages=[2, 4]`):
-   - PDF: `download_artifact(artifact_type="comic", output_path="comic.pdf", artifact_id=..., wait=True, wait_timeout=1200)` or `nlm download comic <nb-id> --id <comic-id>`.
+   and per-page `pages` metadata (`caption`, full intended panel script `text`, and
+   `width`/`height`).
+3. **Download** once `completed` (idempotent — safe to retry after any timeout):
+   - PDF: `download_artifact(artifact_type="comic", output_path="comic.pdf", artifact_id=..., uniform_pages=True)` (pass `uniform_pages=True` / CLI `--uniform` after revisions to normalize mixed half-res page sizes into a uniform PDF box) or `nlm download comic <nb-id> --id <comic-id> [--uniform]`.
    - Images (best for AI visual review — no PDF conversion needed): use `"jpg"` for
      ~6× smaller full-resolution JPEGs (~1 MB, stays under 5 MB vision API limits) or
-     `"png"` for lossless PNGs:
+     `"png"` for lossless deliverables and zoomed crops:
      `download_artifact(artifact_type="comic", output_path="comic_pages", comic_format="jpg", artifact_id=...)`
      or `nlm download comic <nb-id> --id <comic-id> --format jpg --pages 1,3`.
 
-For use-case presets, two-step script grounding, and prompt advice, read the Comic
-section in `references/studio-prompting-guide.md`.
+For use-case presets, two-step script grounding, "state in lettering, not props", and
+prompt advice, read the Comic section in `references/studio-prompting-guide.md`.
 
 **Reviewing & revising comics or slide decks:** When a user asks you to review a
 generated comic or slide deck for hallucinations, typos, or visual slop, follow this
@@ -524,7 +538,8 @@ two-pass rule:
 1. **Pass 1 — Script & fact audit (any model):** Call
    `studio_status(notebook_id, artifact_id=..., include_details=True)` to inspect the
    per-page `pages` list (`caption` + full intended panel/slide `text`) against the
-   notebook sources. This catches factual errors, missing steps, and wrong names before
+   notebook sources. This catches factual errors, missing steps, wrong names, and
+   palette mismatches (e.g. color words in a requested B&W/monochrome script) before
    downloading images — and lets you target specific `pages=[...]` when fixing a known
    slide/page.
 2. **Pass 2 — Visual & lettering QA (vision capability required):**
@@ -533,9 +548,11 @@ two-pass rule:
      or art slop.
    - **If you have vision:** Download the pages/slides directly as images
      (`comic_format="jpg"` / `"png"` or `slide_deck_format="jpg"` / `"png"` — prefer
-     `"jpg"` for comics to stay well under 5 MB vision API limits; never convert a PDF
-     to images first), open them, and check both the artwork and the rendered text
-     against the intended `text` and notebook sources.
+     `"jpg"` for fast whole-page review under 5 MB vision API limits, and `"png"` when
+     delivering lossless PNGs or zooming in; never convert a PDF to images first), open
+     them, and check both artwork and rendered text against the intended `text` and
+     sources. For tiny stateful props (counters, pips, insignia, held items), **crop and
+     zoom on full-resolution PNGs** — whole-page thumbnails miss small details.
    - **If you do NOT have vision:** Either pass the downloaded image paths + intended
      `text` checklist to a vision-capable tool/subagent, OR stop after Pass 1 + image
      download and tell the user plainly: *"I verified the page scripts against your
@@ -555,13 +572,15 @@ two-pass rule:
    and inspect them visually (or hand off to a vision model/user). Note:
    - If you used `add_pages`, `delete_pages`, or `page_order`, 1-based page numbers
      shift on the new artifact — pass the **post-edit** page numbers to `pages=[...]`.
-   - **Half-resolution revision quirk (comics):** Google re-renders *only* revised comic
-     pages at half resolution (`~756×1344` vs. original `1512×2688`), leaving untouched
-     pages at full size. Check `width`/`height` across `pages` in
-     `studio_status(include_details=True)` — if a multi-page comic has mixed page sizes,
-     flag it to the user (Google's exported PDF will jump in zoom between pages) and
-     offer to rebuild a uniform-page-size PDF locally. Batch fixes into 1 round (or
-     regenerate fresh if most pages need edits) to preserve crisp lettering.
+   - **Half-resolution revision quirk & cumulative-round rule (comics):** Google
+     re-renders *only* revised comic pages at half resolution (`~756×1344` vs. original
+     `1512×2688`), leaving untouched pages at full size. Batch fixes into 1 round when
+     possible; if you run Round N from the original clean artifact, **resend every fix
+     from rounds 1..N in one call** (otherwise earlier fixes are lost). If >~40% of pages
+     need visual edits, regenerating fresh usually looks cleaner than mostly half-res
+     revisions. Check `width`/`height` across `pages` in `studio_status(include_details=True)`
+     and download the final PDF with `uniform_pages=True` (`--uniform`) whenever page
+     sizes are mixed.
    - **Post-approval cleanup:** Because each `studio_revise` creates a brand-new
      artifact (`Title`, `Title (2)`, `Title (3)`), once the user signs off on the final
      version, offer to delete the older superseded drafts (require explicit approval
@@ -783,7 +802,7 @@ nlm download file <nb-id> --id <artifact-id> --output export.bin  # Generic type
 nlm download slide-deck <nb-id> --output slides.pdf                  # PDF (default)
 nlm download slide-deck <nb-id> --output slides.pptx --format pptx   # PPTX
 nlm download slide-deck <nb-id> --output slides_img --format jpg     # Per-slide JPGs/PNGs (optional --pages 1,3-5)
-nlm download comic <nb-id> --output comic.pdf                        # Comic PDF (wait until generated)
+nlm download comic <nb-id> --output comic.pdf --uniform              # Comic PDF (--uniform normalizes mixed page sizes)
 nlm download comic <nb-id> --output comic_pages --format jpg         # Per-page JPGs (~1 MB) or --format png (lossless); optional --pages 2,4
 nlm download site <nb-id> --output app.html                      # Interactive site (HTML)
 nlm download quiz <nb-id> --output quiz.html --format html    # Also: json, markdown

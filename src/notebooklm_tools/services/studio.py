@@ -14,6 +14,7 @@ import json
 import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -136,6 +137,7 @@ class ArtifactInfo(TypedDict, total=False):
     status: str
     error_reason: str | None
     created_at: str | None
+    elapsed_seconds: int | None
     download_filename: str | None
     mime_type: str | None
     url: str | None
@@ -925,6 +927,19 @@ def _derive_error_reason(raw_artifact: dict[str, Any]) -> str | None:
     return None
 
 
+def _compute_elapsed_seconds(status: str, created_at: str | None) -> int | None:
+    """Compute elapsed seconds since creation for queued/in-progress artifacts."""
+    if status not in ("queued", "in_progress") or not created_at:
+        return None
+    try:
+        parsed = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=UTC)
+        return max(0, int((datetime.now(UTC) - parsed).total_seconds()))
+    except ValueError:
+        return None
+
+
 def get_studio_status(
     client: NotebookLMClient,
     notebook_id: str,
@@ -957,6 +972,15 @@ def get_studio_status(
 
     artifacts: list[ArtifactInfo] = []
     for raw_artifact in raw_artifacts:
+        status_str = (
+            raw_artifact.get("status") if isinstance(raw_artifact.get("status"), str) else "unknown"
+        )
+        created_at_val = (
+            raw_artifact.get("created_at")
+            if isinstance(raw_artifact.get("created_at"), str)
+            or raw_artifact.get("created_at") is None
+            else str(raw_artifact.get("created_at"))
+        )
         artifact: ArtifactInfo = {
             "type": raw_artifact.get("type")
             if isinstance(raw_artifact.get("type"), str)
@@ -964,9 +988,7 @@ def get_studio_status(
             "title": raw_artifact.get("title")
             if isinstance(raw_artifact.get("title"), str)
             else "",
-            "status": raw_artifact.get("status")
-            if isinstance(raw_artifact.get("status"), str)
-            else "unknown",
+            "status": status_str,
             "download_filename": raw_artifact.get("download_filename")
             if isinstance(raw_artifact.get("download_filename"), str)
             else None,
@@ -978,10 +1000,7 @@ def get_studio_status(
             # future API exposes one, else synthesize a reason for failed
             # artifacts (status 4 with no media URL = backend rejected the job).
             "error_reason": _derive_error_reason(raw_artifact),
-            "created_at": raw_artifact.get("created_at")
-            if isinstance(raw_artifact.get("created_at"), str)
-            or raw_artifact.get("created_at") is None
-            else str(raw_artifact.get("created_at")),
+            "created_at": created_at_val,
             "custom_instructions": raw_artifact.get("custom_instructions")
             if isinstance(raw_artifact.get("custom_instructions"), str)
             or raw_artifact.get("custom_instructions") is None
@@ -1048,6 +1067,9 @@ def get_studio_status(
                 sid for sid in (raw_artifact.get("source_ids") or []) if isinstance(sid, str)
             ],
         }
+        elapsed_seconds = _compute_elapsed_seconds(status_str, created_at_val)
+        if elapsed_seconds is not None:
+            artifact["elapsed_seconds"] = elapsed_seconds
         raw_artifact_id = raw_artifact.get("artifact_id")
         if isinstance(raw_artifact_id, str):
             artifact["artifact_id"] = raw_artifact_id
@@ -1102,6 +1124,7 @@ def get_studio_status(
             "title",
             "status",
             "created_at",
+            "elapsed_seconds",
             "error_reason",
         }
         page = [

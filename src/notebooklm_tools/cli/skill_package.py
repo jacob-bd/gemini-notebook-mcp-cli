@@ -5,6 +5,7 @@ account (Customize > Skills > Add), not the local ~/.claude/skills folder. This
 builds that upload file from the packaged data files.
 """
 
+import json
 import os
 import platform
 import re
@@ -12,11 +13,13 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
+from datetime import UTC, datetime
 from pathlib import Path
 
 import yaml
 
 from notebooklm_tools import __version__
+from notebooklm_tools.utils.config import get_storage_dir
 
 SKILL_NAME = "nlm-skill"
 ZIP_NAME = f"{SKILL_NAME}.zip"
@@ -88,6 +91,56 @@ def build_skill_zip(output_dir: Path, data_dir: Path | None = None) -> Path:
         Path(tmp_name).unlink(missing_ok=True)
         raise
     return target
+
+
+def _state_file() -> Path:
+    return get_storage_dir() / "skill_package.json"
+
+
+def record_packaged_skill(zip_path: Path, version: str = __version__) -> None:
+    """Persist the last packaged skill version/path for update reminders. Never raises."""
+    try:
+        state_path = _state_file()
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "version": version,
+            "path": str(zip_path),
+            "packaged_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=".skill-package-", suffix=".json", dir=state_path.parent
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, indent=2)
+            os.replace(tmp_name, state_path)
+        except BaseException:
+            Path(tmp_name).unlink(missing_ok=True)
+            raise
+    except OSError:
+        return
+
+
+def get_packaged_skill_state() -> dict[str, str] | None:
+    """Read the last recorded packaged skill metadata, or None if never recorded."""
+    try:
+        state_path = _state_file()
+        if not state_path.is_file():
+            return None
+        data = json.loads(state_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return None
+        version = data.get("version")
+        if not isinstance(version, str) or not version:
+            return None
+        result: dict[str, str] = {"version": version}
+        if isinstance(data.get("path"), str):
+            result["path"] = data["path"]
+        if isinstance(data.get("packaged_at"), str):
+            result["packaged_at"] = data["packaged_at"]
+        return result
+    except (OSError, ValueError, TypeError):
+        return None
 
 
 def default_output_dir() -> Path:

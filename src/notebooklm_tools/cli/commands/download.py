@@ -66,6 +66,7 @@ def _streaming_download(
     slide_deck_format: str = "pdf",
     comic_format: str = "pdf",
     pages: str | None = None,
+    uniform_pages: bool = False,
 ) -> None:
     """Common pattern for streaming (async with progress) downloads."""
     notebook_id = get_alias_manager().resolve(notebook_id)
@@ -87,6 +88,7 @@ def _streaming_download(
                     slide_deck_format=slide_deck_format,
                     comic_format=comic_format,
                     pages=pages,
+                    uniform_pages=uniform_pages,
                 )
             ),
             description,
@@ -106,6 +108,16 @@ def _streaming_download(
             console.print(
                 f"[green]✓[/green] Downloaded {artifact_type.replace('_', ' ')} to: {saved}"
             )
+            if result.get("uniform_pages_applied"):
+                scaled = result.get("scaled_page_count", 0)
+                console.print(
+                    f"[dim]Normalized {scaled} smaller page(s) to a uniform PDF page box.[/dim]"
+                )
+            elif result.get("mixed_page_sizes"):
+                console.print(
+                    "[yellow]⚠  Mixed PDF page sizes detected (e.g. half-res revised pages). "
+                    "Re-run with --uniform to normalize all pages to the same size.[/yellow]"
+                )
     except ArtifactNotReadyError:
         err_console.print(
             f"[red]Error:[/red] {description.replace('Downloading ', '').title()} is not ready or does not exist."
@@ -500,6 +512,11 @@ def download_comic(
         "-p",
         help="Specific 1-based page numbers or ranges for --format png/jpg (e.g. '2' or '1,3-5')",
     ),
+    uniform: bool = typer.Option(
+        False,
+        "--uniform",
+        help="Normalize mixed PDF page sizes (e.g. half-res revised pages) to a uniform page box",
+    ),
 ):
     """Download Comic (PDF or per-page PNG/JPG images). Comics take 2-15 minutes to generate."""
     fmt = format.lower()
@@ -508,6 +525,9 @@ def download_comic(
         raise typer.Exit(1)
     if pages is not None and fmt not in downloads_service.IMAGE_PAGE_FORMATS:
         err_console.print("[red]Error:[/red] --pages is only supported with --format png or jpg")
+        raise typer.Exit(1)
+    if uniform and fmt != "pdf":
+        err_console.print("[red]Error:[/red] --uniform is only supported with --format pdf")
         raise typer.Exit(1)
     default_suffix = "comic_pages" if fmt in downloads_service.IMAGE_PAGE_FORMATS else "comic.pdf"
     _streaming_download(
@@ -520,6 +540,7 @@ def download_comic(
         "Downloading comic",
         comic_format=fmt,
         pages=pages,
+        uniform_pages=uniform,
     )
 
 

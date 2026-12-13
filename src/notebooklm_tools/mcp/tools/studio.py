@@ -334,6 +334,7 @@ def studio_status(
                 - type: audio, video, report, etc.
                 - status: queued, in_progress, completed, failed
                 - created_at: Creation timestamp
+                - elapsed_seconds: Seconds since created_at (present while queued or in_progress)
                 - error_reason: Failure guidance when status is failed
               With include_details=True, artifacts also include prompts, source IDs,
               report content, media URLs (audio_url, video_url, infographic_url,

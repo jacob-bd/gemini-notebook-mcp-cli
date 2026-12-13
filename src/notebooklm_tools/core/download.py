@@ -7,6 +7,7 @@ import html as html_module
 import json
 import os
 import re
+import shutil
 import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -953,28 +954,106 @@ class DownloadMixin(BaseClient):
 
             return (staged, final_target, item)
 
+        # Retain ownership of every concurrent fetch so a failed page cannot
+        # leave a sibling still writing after staging cleanup.
+        tasks = [asyncio.create_task(_fetch_one(item)) for item in selected]
+        backups: dict[Path, Path] = {}
+        allocated_backups: list[Path] = []
+        retained_backups: set[Path] = set()
+        published: list[Path] = []
         try:
-            staged_items = list(await asyncio.gather(*(_fetch_one(item) for item in selected)))
+            try:
+                staged_items = list(await asyncio.gather(*tasks))
+            except BaseException:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                raise
+
+            # Back up every existing target *before* publishing any pages.
+            # Track each allocated path right after creation because copy2 can
+            # leave a partial backup when it raises.
+            for _, final_target, _ in staged_items:
+                if final_target.is_symlink():
+                    raise ArtifactDownloadError(
+                        artifact_type, details="Refusing to replace a symbolic link."
+                    )
+                if final_target.exists():
+                    if not final_target.is_file():
+                        raise ArtifactDownloadError(
+                            artifact_type, details="Output target is not a regular file."
+                        )
+                    backup = dest_dir / f".nlm-backup-{final_target.name}.{uuid.uuid4().hex}.bak"
+                    # Reserve the backup with restrictive initial permissions
+                    # before copy2 can write private prior-page bytes.
+                    fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    os.close(fd)
+                    allocated_backups.append(backup)
+                    shutil.copy2(final_target, backup)
+                    backups[final_target] = backup
 
             saved_files: list[str] = []
             page_records: list[dict[str, Any]] = []
-            for staged, final_target, item in staged_items:
-                os.replace(staged, final_target)
-                final_str = str(final_target)
-                saved_files.append(final_str)
-                page_records.append(
-                    {
-                        "page": item["page"],
-                        "path": final_str,
-                        "width": item["width"],
-                        "height": item["height"],
-                        "caption": item["caption"],
-                        "text": item["text"],
-                    }
-                )
+            try:
+                for staged, final_target, item in staged_items:
+                    os.replace(staged, final_target)
+                    published.append(final_target)
+                    final_str = str(final_target)
+                    saved_files.append(final_str)
+                    page_records.append(
+                        {
+                            "page": item["page"],
+                            "path": final_str,
+                            "width": item["width"],
+                            "height": item["height"],
+                            "caption": item["caption"],
+                            "text": item["text"],
+                        }
+                    )
+            except BaseException as primary_error:
+                rollback_failures: list[str] = []
+                for target in reversed(published):
+                    original = backups.get(target)
+                    try:
+                        if original is None:
+                            target.unlink(missing_ok=True)
+                        else:
+                            os.replace(original, target)
+                    except OSError:
+                        rollback_failures.append(target.name)
+                        if original is not None:
+                            retained_backups.add(original)
+                if rollback_failures:
+                    failed_names = ", ".join(rollback_failures)
+                    raise ArtifactDownloadError(
+                        artifact_type,
+                        details=(
+                            f"Page publication failed and rollback is incomplete for {failed_names}; "
+                            "recovery backups were retained."
+                        ),
+                    ) from primary_error
+                raise
         finally:
+            # Cleanup is best-effort: never mask a primary exception or fail an
+            # already-completed export when a temp file is transiently locked.
+            cleanup_failures = 0
             for staged in staged_paths:
-                staged.unlink(missing_ok=True)
+                try:
+                    staged.unlink(missing_ok=True)
+                except OSError:
+                    cleanup_failures += 1
+            for backup in allocated_backups:
+                if backup in retained_backups:
+                    continue
+                try:
+                    backup.unlink(missing_ok=True)
+                except OSError:
+                    cleanup_failures += 1
+            if cleanup_failures:
+                logger.warning(
+                    "Visual download could not remove %d temporary file(s).",
+                    cleanup_failures,
+                )
 
         return {
             "path": str(primary_path),

@@ -7,6 +7,7 @@ import html as html_module
 import json
 import os
 import re
+import shutil
 import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -953,28 +954,86 @@ class DownloadMixin(BaseClient):
 
             return (staged, final_target, item)
 
+        # Retain ownership of every concurrent fetch so a failed page cannot
+        # leave a sibling still writing after staging cleanup.
+        tasks = [asyncio.create_task(_fetch_one(item)) for item in selected]
+        backups: dict[Path, Path] = {}
+        allocated_backups: list[Path] = []
+        published: list[Path] = []
+        rollback_failed = False
         try:
-            staged_items = list(await asyncio.gather(*(_fetch_one(item) for item in selected)))
+            try:
+                staged_items = list(await asyncio.gather(*tasks))
+            except BaseException:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                raise
+
+            # Back up every existing target *before* publishing any pages.
+            # Track the allocated path before copy2 because copy2 can leave
+            # a partial backup when it raises.
+            for _, final_target, _ in staged_items:
+                if final_target.is_symlink():
+                    raise ArtifactDownloadError(
+                        artifact_type, details="Refusing to replace a symbolic link."
+                    )
+                if final_target.exists():
+                    if not final_target.is_file():
+                        raise ArtifactDownloadError(
+                            artifact_type, details="Output target is not a regular file."
+                        )
+                    backup = dest_dir / f".nlm-backup-{uuid.uuid4().hex}.bak"
+                    allocated_backups.append(backup)
+                    shutil.copy2(final_target, backup)
+                    backups[final_target] = backup
 
             saved_files: list[str] = []
             page_records: list[dict[str, Any]] = []
-            for staged, final_target, item in staged_items:
-                os.replace(staged, final_target)
-                final_str = str(final_target)
-                saved_files.append(final_str)
-                page_records.append(
-                    {
-                        "page": item["page"],
-                        "path": final_str,
-                        "width": item["width"],
-                        "height": item["height"],
-                        "caption": item["caption"],
-                        "text": item["text"],
-                    }
-                )
+            try:
+                for staged, final_target, item in staged_items:
+                    os.replace(staged, final_target)
+                    published.append(final_target)
+                    final_str = str(final_target)
+                    saved_files.append(final_str)
+                    page_records.append(
+                        {
+                            "page": item["page"],
+                            "path": final_str,
+                            "width": item["width"],
+                            "height": item["height"],
+                            "caption": item["caption"],
+                            "text": item["text"],
+                        }
+                    )
+            except BaseException as primary_error:
+                rollback_failures: list[str] = []
+                for target in reversed(published):
+                    try:
+                        original = backups.get(target)
+                        if original is None:
+                            target.unlink(missing_ok=True)
+                        else:
+                            os.replace(original, target)
+                    except OSError:
+                        rollback_failures.append(target.name)
+                if rollback_failures:
+                    rollback_failed = True
+                    raise ArtifactDownloadError(
+                        artifact_type,
+                        details=(
+                            "Page publication failed and rollback is incomplete; "
+                            "recovery backups were retained."
+                        ),
+                    ) from primary_error
+                raise
         finally:
+            # Sibling tasks were joined before cleanup.
             for staged in staged_paths:
                 staged.unlink(missing_ok=True)
+            if not rollback_failed:
+                for backup in allocated_backups:
+                    backup.unlink(missing_ok=True)
 
         return {
             "path": str(primary_path),

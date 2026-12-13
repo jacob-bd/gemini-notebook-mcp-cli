@@ -1429,6 +1429,102 @@ class TestDownloadVisualPages:
 
         assert list(out_dir.iterdir()) == []
 
+    async def test_visual_promotion_failure_restores_previous_pages(self, tmp_path):
+        import os
+        from unittest.mock import patch
+
+        mixin = _comic_mixin([_comic_raw_with_pages(page_count=2)])
+        mixin._download_url = AsyncMock(side_effect=_write_png)
+        folder = tmp_path / "pages"
+        folder.mkdir()
+        first = folder / "page_01.png"
+        second = folder / "page_02.png"
+        first.write_bytes(b"previous-first")
+        second.write_bytes(b"previous-second")
+        replace = os.replace
+
+        def fail_second(source, target):
+            if Path(target) == second and str(source).endswith(".part"):
+                raise PermissionError("injected promotion error")
+            return replace(source, target)
+
+        with (
+            patch("notebooklm_tools.core.download.os.replace", side_effect=fail_second),
+            pytest.raises(PermissionError, match="injected promotion"),
+        ):
+            await mixin.download_comic_images("nb-1", str(folder))
+
+        assert first.read_bytes() == b"previous-first"
+        assert second.read_bytes() == b"previous-second"
+        assert sorted(p.name for p in folder.iterdir()) == ["page_01.png", "page_02.png"]
+
+    @pytest.mark.parametrize("fail_at", [1, 2])
+    async def test_failed_backup_copy_cleans_partial_private_files(self, tmp_path, fail_at):
+        import shutil
+        from unittest.mock import patch
+
+        mixin = _comic_mixin([_comic_raw_with_pages(page_count=2)])
+        mixin._download_url = AsyncMock(side_effect=_write_png)
+        folder = tmp_path / "pages"
+        folder.mkdir()
+        first, second = folder / "page_01.png", folder / "page_02.png"
+        first.write_bytes(b"old-private-page-one")
+        second.write_bytes(b"old-private-page-two")
+        copy = shutil.copy2
+        attempts = 0
+
+        def copy_with_failure(source, target, *args, **kwargs):
+            nonlocal attempts
+            attempts += 1
+            if attempts == fail_at:
+                Path(target).write_bytes(b"private-partial-backup")
+                raise OSError("injected incomplete backup")
+            return copy(source, target, *args, **kwargs)
+
+        with (
+            patch(
+                "notebooklm_tools.core.download.shutil.copy2",
+                side_effect=copy_with_failure,
+            ),
+            patch("notebooklm_tools.core.download.os.replace") as replace,
+            pytest.raises(OSError, match="injected incomplete backup"),
+        ):
+            await mixin.download_comic_images("nb-1", str(folder))
+        assert attempts == fail_at
+        replace.assert_not_called()
+        assert first.read_bytes() == b"old-private-page-one"
+        assert second.read_bytes() == b"old-private-page-two"
+        assert sorted(p.name for p in folder.iterdir()) == ["page_01.png", "page_02.png"]
+
+    async def test_failed_page_cancels_sibling_before_staging_cleanup(self, tmp_path):
+        import asyncio
+
+        mixin = _comic_mixin([_comic_raw_with_pages(page_count=2)])
+        sibling_cancelled = False
+        sibling_wrote_file = False
+
+        async def injected_download(url, path, progress_callback=None):
+            nonlocal sibling_cancelled, sibling_wrote_file
+            if url.endswith("comic_1"):
+                await asyncio.sleep(0.01)
+                raise OSError("injected download error")
+            try:
+                await asyncio.sleep(0.12)
+                await _write_png(url, path, progress_callback)
+                sibling_wrote_file = True
+            except asyncio.CancelledError:
+                sibling_cancelled = True
+                raise
+
+        mixin._download_url = AsyncMock(side_effect=injected_download)
+        folder = tmp_path / "pages"
+        with pytest.raises(OSError, match="injected download error"):
+            await mixin.download_comic_images("nb-1", str(folder))
+        await asyncio.sleep(0.15)
+        assert sibling_cancelled
+        assert not sibling_wrote_file
+        assert list(folder.iterdir()) == []
+
     async def test_comic_images_missing_pages_raises_parse_error(self, tmp_path):
         mixin = _comic_mixin([_comic_raw()])  # empty pages []
         with pytest.raises(ArtifactParseError, match="No page images"):

@@ -40,6 +40,8 @@ VALID_OUTPUT_FORMATS = ("json", "markdown", "html")
 VALID_SLIDE_DECK_FORMATS = ("pdf", "pptx", "png", "jpg")
 VALID_COMIC_FORMATS = ("pdf", "png", "jpg")
 IMAGE_PAGE_FORMATS = ("png", "jpg")
+# Cap expansion of a user-supplied range before allocating or scheduling downloads.
+MAX_SELECTED_IMAGE_PAGES = 1_000
 
 # Types that support async streaming downloads with progress callbacks
 STREAMING_TYPES = ("audio", "video", "slide_deck", "infographic", "comic")
@@ -724,6 +726,10 @@ def parse_page_selection(pages: Sequence[int] | str | None) -> list[int] | None:
         if num < 1:
             raise ValidationError(f"Page numbers must be 1 or greater (got {num}).")
         if num not in seen:
+            if len(seen) >= MAX_SELECTED_IMAGE_PAGES:
+                raise ValidationError(
+                    f"At most {MAX_SELECTED_IMAGE_PAGES} image pages may be selected."
+                )
             seen.add(num)
             parsed.append(num)
 
@@ -749,6 +755,11 @@ def parse_page_selection(pages: Sequence[int] | str | None) -> list[int] | None:
                 if start < 1 or end < start:
                     raise ValidationError(
                         f"Invalid page range '{token}'. Range start must be >= 1 and <= end."
+                    )
+                # Avoid iterating an attacker-sized range such as 1-1000000000.
+                if end - start + 1 > MAX_SELECTED_IMAGE_PAGES:
+                    raise ValidationError(
+                        f"At most {MAX_SELECTED_IMAGE_PAGES} image pages may be selected."
                     )
                 for num in range(start, end + 1):
                     _add(num)

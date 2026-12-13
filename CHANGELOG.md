@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.4] - 2026-12-13
+
+### Added
+
+- **Uniform comic PDF page normalization (`uniform_pages=True` / `--uniform`):** `download_artifact(artifact_type="comic", comic_format="pdf")` now inspects page boxes and flags `mixed_page_sizes` (with a hint when half-resolution revised pages are present). Passing `uniform_pages=True` (CLI: `nlm download comic --uniform`) losslessly scales smaller pages up to the largest page box locally via `pypdf` ([#448](https://github.com/jacob-bd/gemini-notebook-mcp-cli/issues/448)).
+- **Skill version drift detection & Claude upload reminders:** MCP server instructions now advertise the running server version so clients with outdated uploaded skills (e.g. Claude Desktop Chat/Cowork or claude.ai) warn immediately on turn 0, and `server_info` returns `recommended_skill_version`. `nlm skill package` records the last packaged version; `nlm skill list` and `nlm skill update` now remind users about the manual upload split and warn when the last packaged zip is behind the installed version, and `nlm skill update --package` rebuilds `nlm-skill.zip` in one step ([#448](https://github.com/jacob-bd/gemini-notebook-mcp-cli/issues/448)).
+- **`elapsed_seconds` on active studio artifacts:** `studio_status` (both lean and detailed) now includes `elapsed_seconds` while an artifact is `queued` or `in_progress` ([#448](https://github.com/jacob-bd/gemini-notebook-mcp-cli/issues/448)).
+- **Active profile visibility on multi-profile creates:** `notebook_create` and `studio_create` now include `active_profile` (profile name only) whenever two or more profiles are saved ([#448](https://github.com/jacob-bd/gemini-notebook-mcp-cli/issues/448)).
+
+### Changed
+
+- **Bundled comic & QA skill improvements (`SKILL.md` and `references/studio-prompting-guide.md`):** Added style feasibility pre-checks (B&W/monochrome/screentone/photoreal/named artist), explicit length mapping (no `short` tier), "state in lettering, not in small props" + page-by-page state table guidance, zoomed full-resolution PNG crop QA for small stateful props, the cumulative-instruction rule + ~40% regenerate threshold for revisions, fiction `source_ids` scoping & kid-safe research filtering, and short-poll guidance for bridged/remote MCP clients with short per-call timeouts ([#448](https://github.com/jacob-bd/gemini-notebook-mcp-cli/issues/448)).
+
+### Fixed
+
+- Bounded explicit visual page-range selection (`--pages` / `pages`) to 1,000 unique pages and rejected oversized ranges before expansion. Thanks to [Math Shamenson (@insane66613)](https://github.com/insane66613) ([#446](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/446)).
+- Restored prior visual page files on partial publication failure, cancelled and awaited sibling download tasks before staging cleanup, rejected symlink/non-regular output targets, and preserved successful exports when temporary-file cleanup fails transiently. Thanks to [Math Shamenson (@insane66613)](https://github.com/insane66613) ([#447](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/447)).
+
 ## [0.19.3] - 2026-12-12
 
 ### Security

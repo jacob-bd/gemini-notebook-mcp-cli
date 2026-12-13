@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -985,6 +986,10 @@ class DownloadMixin(BaseClient):
                         )
                     backup = dest_dir / f".nlm-backup-{uuid.uuid4().hex}.bak"
                     allocated_backups.append(backup)
+                    # Reserve the backup with restrictive initial permissions
+                    # before copy2 can write private prior-page bytes.
+                    fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    os.close(fd)
                     shutil.copy2(final_target, backup)
                     backups[final_target] = backup
 
@@ -1028,12 +1033,30 @@ class DownloadMixin(BaseClient):
                     ) from primary_error
                 raise
         finally:
-            # Sibling tasks were joined before cleanup.
+            # Cleanup is best-effort and must never replace a fetch,
+            # cancellation, promotion or incomplete-rollback exception.
+            cleanup_failures = 0
             for staged in staged_paths:
-                staged.unlink(missing_ok=True)
+                try:
+                    staged.unlink(missing_ok=True)
+                except OSError:
+                    cleanup_failures += 1
             if not rollback_failed:
                 for backup in allocated_backups:
-                    backup.unlink(missing_ok=True)
+                    try:
+                        backup.unlink(missing_ok=True)
+                    except OSError:
+                        cleanup_failures += 1
+            if cleanup_failures:
+                logger.warning(
+                    "Visual download could not remove %d temporary file(s).",
+                    cleanup_failures,
+                )
+                if sys.exc_info()[0] is None:
+                    raise ArtifactDownloadError(
+                        artifact_type,
+                        details="Export succeeded, but temporary files could not be cleaned up.",
+                    )
 
         return {
             "path": str(primary_path),

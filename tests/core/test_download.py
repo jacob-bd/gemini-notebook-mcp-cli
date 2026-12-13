@@ -1525,6 +1525,130 @@ class TestDownloadVisualPages:
         assert not sibling_wrote_file
         assert list(folder.iterdir()) == []
 
+    @pytest.mark.parametrize("cleanup_target", [".part", ".bak"])
+    async def test_cleanup_failure_preserves_original_promotion_exception(
+        self, tmp_path, cleanup_target
+    ):
+        import os
+        from unittest.mock import patch
+
+        mixin = _comic_mixin([_comic_raw_with_pages(page_count=2)])
+        mixin._download_url = AsyncMock(side_effect=_write_png)
+        folder = tmp_path / "pages"
+        folder.mkdir()
+        first, second = folder / "page_01.png", folder / "page_02.png"
+        first.write_bytes(b"previous-one")
+        second.write_bytes(b"previous-two")
+        real_replace = os.replace
+        real_unlink = Path.unlink
+        cleanup_errors = 0
+
+        def fail_second(source, target):
+            if Path(target) == second and str(source).endswith(".part"):
+                raise PermissionError("original publication failure")
+            return real_replace(source, target)
+
+        def deny_cleanup(path, *args, **kwargs):
+            nonlocal cleanup_errors
+            if str(path).endswith(cleanup_target):
+                cleanup_errors += 1
+                raise PermissionError("temporary cleanup locked")
+            return real_unlink(path, *args, **kwargs)
+
+        with (
+            patch("notebooklm_tools.core.download.os.replace", side_effect=fail_second),
+            patch("notebooklm_tools.core.download.Path.unlink", new=deny_cleanup),
+            pytest.raises(PermissionError, match="original publication failure"),
+        ):
+            await mixin.download_comic_images("nb-1", str(folder))
+        assert cleanup_errors >= 1
+        assert first.read_bytes() == b"previous-one"
+        assert second.read_bytes() == b"previous-two"
+
+    async def test_failed_rollback_retains_backups_and_primary_exception(self, tmp_path):
+        import os
+        from unittest.mock import patch
+
+        mixin = _comic_mixin([_comic_raw_with_pages(page_count=2)])
+        mixin._download_url = AsyncMock(side_effect=_write_png)
+        folder = tmp_path / "pages"
+        folder.mkdir()
+        first, second = folder / "page_01.png", folder / "page_02.png"
+        first.write_bytes(b"private-first-original")
+        second.write_bytes(b"private-second-original")
+        real_replace = os.replace
+        real_unlink = Path.unlink
+
+        def fail_promotion_and_restore(source, target):
+            if Path(target) == second and str(source).endswith(".part"):
+                raise PermissionError("original promotion denied")
+            if Path(target) == first and str(source).endswith(".bak"):
+                raise PermissionError("rollback denied")
+            return real_replace(source, target)
+
+        def deny_staging_cleanup(path, *args, **kwargs):
+            if str(path).endswith(".part"):
+                raise PermissionError("temporary staging locked")
+            return real_unlink(path, *args, **kwargs)
+
+        with (
+            patch(
+                "notebooklm_tools.core.download.os.replace",
+                side_effect=fail_promotion_and_restore,
+            ),
+            patch(
+                "notebooklm_tools.core.download.Path.unlink",
+                new=deny_staging_cleanup,
+            ),
+            pytest.raises(ArtifactDownloadError, match="rollback is incomplete") as error,
+        ):
+            await mixin.download_comic_images("nb-1", str(folder))
+        assert isinstance(error.value.__cause__, PermissionError)
+        assert "original promotion denied" in str(error.value.__cause__)
+        backups = list(folder.glob(".nlm-backup-*.bak"))
+        assert backups
+        assert any(p.read_bytes() == b"private-first-original" for p in backups)
+
+    async def test_external_cancellation_survives_staging_cleanup_failure(self, tmp_path):
+        import asyncio
+        from unittest.mock import patch
+
+        mixin = _comic_mixin([_comic_raw_with_pages(page_count=2)])
+        started = asyncio.Event()
+        blocker = asyncio.Event()
+        real_unlink = Path.unlink
+
+        async def slow_download(url, path, progress_callback=None):
+            started.set()
+            await blocker.wait()
+            await _write_png(url, path, progress_callback)
+
+        def deny_staging_cleanup(path, *args, **kwargs):
+            if str(path).endswith(".part"):
+                raise PermissionError("temporary staging locked")
+            return real_unlink(path, *args, **kwargs)
+
+        mixin._download_url = AsyncMock(side_effect=slow_download)
+        task = asyncio.create_task(mixin.download_comic_images("nb-1", str(tmp_path / "pages")))
+        await asyncio.wait_for(started.wait(), timeout=1)
+        task.cancel()
+        with (
+            patch("notebooklm_tools.core.download.Path.unlink", new=deny_staging_cleanup),
+            pytest.raises(asyncio.CancelledError),
+        ):
+            await task
+
+    async def test_visual_rejects_directory_as_existing_page_target(self, tmp_path):
+        mixin = _comic_mixin([_comic_raw_with_pages(page_count=1)])
+        mixin._download_url = AsyncMock(side_effect=_write_png)
+        folder = tmp_path / "pages"
+        folder.mkdir()
+        (folder / "page_01.png").mkdir()
+
+        with pytest.raises(ArtifactDownloadError, match="not a regular file"):
+            await mixin.download_comic_images("nb-1", str(folder))
+        assert sorted(p.name for p in folder.iterdir()) == ["page_01.png"]
+
     async def test_comic_images_missing_pages_raises_parse_error(self, tmp_path):
         mixin = _comic_mixin([_comic_raw()])  # empty pages []
         with pytest.raises(ArtifactParseError, match="No page images"):

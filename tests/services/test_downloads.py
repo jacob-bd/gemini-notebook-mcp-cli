@@ -1157,6 +1157,27 @@ class TestVisualPageDownloads:
         assert parse_page_selection("2") == [2]
         assert parse_page_selection("1, 3-5, 3") == [1, 3, 4, 5]
 
+    def test_large_ranges_fail_before_expansion(self):
+        from notebooklm_tools.services.downloads import (
+            MAX_SELECTED_IMAGE_PAGES,
+            parse_page_selection,
+        )
+
+        assert len(parse_page_selection(f"1-{MAX_SELECTED_IMAGE_PAGES}")) == 1_000
+        with pytest.raises(ValidationError, match="At most 1000 image pages"):
+            parse_page_selection("1-1000000000")
+        with pytest.raises(ValidationError, match="At most 1000 image pages"):
+            parse_page_selection(f"1-{MAX_SELECTED_IMAGE_PAGES + 1}")
+
+    def test_large_discrete_page_lists_fail_at_same_limit(self):
+        from notebooklm_tools.services.downloads import parse_page_selection
+
+        assert parse_page_selection([3, 1, 3, 2]) == [3, 1, 2]
+        with pytest.raises(ValidationError, match="At most 1000 image pages"):
+            parse_page_selection(list(range(1, 1002)))
+        with pytest.raises(ValidationError, match="At most 1000 image pages"):
+            parse_page_selection(",".join(str(n) for n in range(1, 1002)))
+
     @pytest.mark.parametrize("bad", ["", "0", "-1", "5-2", "abc", "1,,2", [0], [True], []])
     def test_parse_page_selection_rejects_invalid_values(self, bad):
         from notebooklm_tools.services.downloads import parse_page_selection

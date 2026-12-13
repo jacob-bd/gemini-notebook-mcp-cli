@@ -212,6 +212,11 @@ nlm download all <notebook> --output-dir ./exports
 nlm download all --all-notebooks --output-dir ./exports --skip-existing
 ```
 
+For slide and comic image downloads, `--pages` accepts 1-based comma-separated
+numbers and ranges (for example, `1,3-5`). To prevent accidental expansion of
+very large ranges, a single request may select at most **1,000 unique pages**.
+Ranges larger than that limit are rejected before download work begins.
+
 With `--skip-existing`, completed downloads never replace a destination that another download has already published. The default overwrite behavior is unchanged.
 
 Audio arrives as AAC in an MP4 container, so it needs a `.m4a` or `.mp4`

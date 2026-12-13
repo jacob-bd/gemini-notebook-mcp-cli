@@ -455,6 +455,71 @@ class ConversationMixin(BaseClient):
     # Query Operations
     # =========================================================================
 
+    def _recover_interrupted_query(
+        self,
+        notebook_id: str,
+        conversation_id: str,
+        question: str,
+        started_ns: int,
+        deadline: float | None,
+    ) -> tuple[str, dict[str, Any], str] | None:
+        """Read a completed consumer turn without replaying the chat POST."""
+        # khqZz returns newest first. Status 1 can contain an empty placeholder
+        # while generation continues after the stream has disconnected.
+        end = time.monotonic() + 60
+        if deadline is not None:
+            end = min(end, deadline)
+        prompt_id = None
+        params = [
+            [2, None, [1], [1, None, None, None, None, None, None, None, None, None, [1, 3]]],
+            None,
+            None,
+            conversation_id,
+            4,
+        ]
+        for delay in (0, 1, 2, 3, 5, 8, 10, 10, 10, 10):
+            if time.monotonic() + delay >= end:
+                break
+            if delay:
+                time.sleep(delay)
+            remaining = end - time.monotonic()
+            if remaining <= 0:
+                break
+            try:
+                result = self._call_rpc(
+                    self.RPC_GET_CONVERSATION_TURNS,
+                    params,
+                    path=f"/notebook/{notebook_id}",
+                    timeout=remaining,
+                    retry_server_errors=False,
+                )
+                if not result or not result[0]:
+                    return None
+                answer, prompt = result[0][:2]
+                if answer[2] != 2 or prompt[2] != 1 or prompt[3] != question:
+                    return None
+                # Another client may submit the same question while we poll.
+                if prompt_id is not None and prompt[0] != prompt_id:
+                    return None
+                prompt_id = prompt[0]
+                sec, ns = prompt[1]
+                if sec * 1_000_000_000 + ns < started_ns:
+                    return None
+                if answer[5] == 1:
+                    continue
+                if answer[5] != 2:
+                    return None
+                frame = answer[4][0]
+                if frame[2][0] != conversation_id or frame[4][-1] != 1:
+                    return None
+                if isinstance(frame[0], str) and frame[0].strip():
+                    return frame[0], self._extract_citation_data(frame[4]), conversation_id
+                return None
+            except (_httpx.HTTPError, NotebookLMError, IndexError, TypeError, ValueError, KeyError):
+                # Keep the original transport exception if recovery is unavailable.
+                return None
+        return None
+
     def query(
         self,
         notebook_id: str,
@@ -664,14 +729,31 @@ class ConversationMixin(BaseClient):
             # Read the stream line by line: the endpoint repeats the whole answer
             # and source snapshot in every frame, so the full body can reach ~1 GB
             # (issues #314, #424). Only the current frame is kept in memory.
-            with (
-                _httpx.Client(timeout=request_timeout, cookies=cookies, headers=headers) as client,
-                client.stream("POST", url, content=body) as response,
-            ):
-                response.raise_for_status()
-                answer_text, citation_data, server_conv_id = self._parse_query_response(
-                    _debug_log_head(_iter_query_lines(response.iter_text()))
+            started_ns = time.time_ns()
+            try:
+                with (
+                    _httpx.Client(
+                        timeout=request_timeout, cookies=cookies, headers=headers
+                    ) as client,
+                    client.stream("POST", url, content=body) as response,
+                ):
+                    response.raise_for_status()
+                    answer_text, citation_data, server_conv_id = self._parse_query_response(
+                        _debug_log_head(_iter_query_lines(response.iter_text()))
+                    )
+            except _httpx.RemoteProtocolError:
+                if self._is_enterprise():
+                    raise
+                recovered = self._recover_interrupted_query(
+                    notebook_id,
+                    conversation_id,
+                    query_text,
+                    started_ns,
+                    deadline,
                 )
+                if recovered is None:
+                    raise
+                answer_text, citation_data, server_conv_id = recovered
 
         # If the server assigned a conversation ID in the response, use it.
         # This is the key mechanism for chat history persistence — the server

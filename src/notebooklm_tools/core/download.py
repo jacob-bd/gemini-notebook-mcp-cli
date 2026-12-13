@@ -8,7 +8,6 @@ import json
 import os
 import re
 import shutil
-import sys
 import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -960,8 +959,8 @@ class DownloadMixin(BaseClient):
         tasks = [asyncio.create_task(_fetch_one(item)) for item in selected]
         backups: dict[Path, Path] = {}
         allocated_backups: list[Path] = []
+        retained_backups: set[Path] = set()
         published: list[Path] = []
-        rollback_failed = False
         try:
             try:
                 staged_items = list(await asyncio.gather(*tasks))
@@ -972,8 +971,8 @@ class DownloadMixin(BaseClient):
                 raise
 
             # Back up every existing target *before* publishing any pages.
-            # Track the allocated path before copy2 because copy2 can leave
-            # a partial backup when it raises.
+            # Track each allocated path right after creation because copy2 can
+            # leave a partial backup when it raises.
             for _, final_target, _ in staged_items:
                 if final_target.is_symlink():
                     raise ArtifactDownloadError(
@@ -984,12 +983,12 @@ class DownloadMixin(BaseClient):
                         raise ArtifactDownloadError(
                             artifact_type, details="Output target is not a regular file."
                         )
-                    backup = dest_dir / f".nlm-backup-{uuid.uuid4().hex}.bak"
-                    allocated_backups.append(backup)
+                    backup = dest_dir / f".nlm-backup-{final_target.name}.{uuid.uuid4().hex}.bak"
                     # Reserve the backup with restrictive initial permissions
                     # before copy2 can write private prior-page bytes.
                     fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
                     os.close(fd)
+                    allocated_backups.append(backup)
                     shutil.copy2(final_target, backup)
                     backups[final_target] = backup
 
@@ -1014,49 +1013,47 @@ class DownloadMixin(BaseClient):
             except BaseException as primary_error:
                 rollback_failures: list[str] = []
                 for target in reversed(published):
+                    original = backups.get(target)
                     try:
-                        original = backups.get(target)
                         if original is None:
                             target.unlink(missing_ok=True)
                         else:
                             os.replace(original, target)
                     except OSError:
                         rollback_failures.append(target.name)
+                        if original is not None:
+                            retained_backups.add(original)
                 if rollback_failures:
-                    rollback_failed = True
+                    failed_names = ", ".join(rollback_failures)
                     raise ArtifactDownloadError(
                         artifact_type,
                         details=(
-                            "Page publication failed and rollback is incomplete; "
+                            f"Page publication failed and rollback is incomplete for {failed_names}; "
                             "recovery backups were retained."
                         ),
                     ) from primary_error
                 raise
         finally:
-            # Cleanup is best-effort and must never replace a fetch,
-            # cancellation, promotion or incomplete-rollback exception.
+            # Cleanup is best-effort: never mask a primary exception or fail an
+            # already-completed export when a temp file is transiently locked.
             cleanup_failures = 0
             for staged in staged_paths:
                 try:
                     staged.unlink(missing_ok=True)
                 except OSError:
                     cleanup_failures += 1
-            if not rollback_failed:
-                for backup in allocated_backups:
-                    try:
-                        backup.unlink(missing_ok=True)
-                    except OSError:
-                        cleanup_failures += 1
+            for backup in allocated_backups:
+                if backup in retained_backups:
+                    continue
+                try:
+                    backup.unlink(missing_ok=True)
+                except OSError:
+                    cleanup_failures += 1
             if cleanup_failures:
                 logger.warning(
                     "Visual download could not remove %d temporary file(s).",
                     cleanup_failures,
                 )
-                if sys.exc_info()[0] is None:
-                    raise ArtifactDownloadError(
-                        artifact_type,
-                        details="Export succeeded, but temporary files could not be cleaned up.",
-                    )
 
         return {
             "path": str(primary_path),

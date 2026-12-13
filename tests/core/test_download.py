@@ -1600,14 +1600,49 @@ class TestDownloadVisualPages:
                 "notebooklm_tools.core.download.Path.unlink",
                 new=deny_staging_cleanup,
             ),
-            pytest.raises(ArtifactDownloadError, match="rollback is incomplete") as error,
+            pytest.raises(
+                ArtifactDownloadError, match=r"rollback is incomplete for page_01\.png"
+            ) as error,
         ):
             await mixin.download_comic_images("nb-1", str(folder))
         assert isinstance(error.value.__cause__, PermissionError)
         assert "original promotion denied" in str(error.value.__cause__)
         backups = list(folder.glob(".nlm-backup-*.bak"))
-        assert backups
-        assert any(p.read_bytes() == b"private-first-original" for p in backups)
+        # Only the failed-rollback target's backup is retained, and its name identifies the page.
+        assert len(backups) == 1
+        assert backups[0].name.startswith(".nlm-backup-page_01.png.")
+        assert backups[0].read_bytes() == b"private-first-original"
+
+    async def test_backup_cleanup_failure_after_success_warns_without_failing_export(
+        self, tmp_path, caplog
+    ):
+        from unittest.mock import patch
+
+        mixin = _comic_mixin([_comic_raw_with_pages(page_count=2)])
+        mixin._download_url = AsyncMock(side_effect=_write_png)
+        folder = tmp_path / "pages"
+        folder.mkdir()
+        first, second = folder / "page_01.png", folder / "page_02.png"
+        first.write_bytes(b"old-one")
+        second.write_bytes(b"old-two")
+        real_unlink = Path.unlink
+
+        def deny_backup_cleanup(path, *args, **kwargs):
+            if str(path).endswith(".bak"):
+                raise PermissionError("backup transiently locked")
+            return real_unlink(path, *args, **kwargs)
+
+        with (
+            patch("notebooklm_tools.core.download.Path.unlink", new=deny_backup_cleanup),
+            caplog.at_level("WARNING"),
+        ):
+            result = await mixin.download_comic_images("nb-1", str(folder))
+
+        assert result["page_count"] == 2
+        assert len(result["files"]) == 2
+        assert first.read_bytes().startswith(b"\x89PNG")
+        assert second.read_bytes().startswith(b"\x89PNG")
+        assert "could not remove" in caplog.text
 
     async def test_external_cancellation_survives_staging_cleanup_failure(self, tmp_path):
         import asyncio

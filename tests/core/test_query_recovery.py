@@ -36,6 +36,55 @@ class RecoveryTests(unittest.TestCase):
         self.prompt[1] = [10, 2]
         self.assertIsNone(self.recover())
 
+    def test_two_fresh_questions_already_present_on_first_poll(self):
+        original = ["original", [10, 3], 1, "question"]
+        self.result[0].extend([self.answer[:5] + [1], original])
+        self.assertIsNone(self.recover())
+
+    def test_previous_question_before_request_is_safe_even_with_more_pages(self):
+        self.result[0].extend([self.answer, ["old", [10, 2], 1, "question"]])
+        self.result.append("older-page")
+        self.assertIsNotNone(self.recover())
+
+    def test_incomplete_history_cannot_establish_unique_prompt(self):
+        self.result.append("older-page")
+        self.assertIsNone(self.recover())
+
+    def test_missing_prompt_identity(self):
+        self.prompt[0] = None
+        self.assertIsNone(self.recover())
+
+    @patch("notebooklm_tools.core.conversation.time.monotonic")
+    def test_late_history_is_discarded(self, clock):
+        for deadline, budget in [(12, 2), (None, 60)]:
+            with self.subTest(deadline=deadline):
+                clock.return_value = 10
+
+                def late(*args, budget=budget, **kwargs):
+                    self.assertEqual(kwargs["timeout"], budget)
+                    clock.return_value += budget
+                    return self.result
+
+                self.client._call_rpc.side_effect = late
+                self.assertIsNone(self.recover(deadline))
+
+    @patch("notebooklm_tools.core.conversation.time.sleep")
+    def test_recovery_does_not_retry_connection_or_refresh_auth(self, sleep):
+        client = ConversationMixin(cookies={"test": "cookie"}, csrf_token="test")
+        request = httpx.Request("POST", "https://example.org")
+        with (
+            patch.object(client, "_get_client") as http,
+            patch.object(client, "_refresh_auth_tokens") as refresh,
+            patch.object(client, "_try_reload_or_headless_auth", return_value=False),
+        ):
+            post = http.return_value.post
+            post.side_effect = [httpx.ConnectError("lost"), httpx.Response(401, request=request)]
+            for _ in range(2):
+                assert client._recover_interrupted_query("nb", "chat", "q", 0, None) is None
+            self.assertEqual(post.call_count, 2)
+            refresh.assert_not_called()
+            sleep.assert_not_called()
+
     def test_no_other_question(self):
         self.prompt[3] = "another question"
         self.assertIsNone(self.recover())

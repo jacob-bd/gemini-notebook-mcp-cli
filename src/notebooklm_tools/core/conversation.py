@@ -491,14 +491,29 @@ class ConversationMixin(BaseClient):
                     params,
                     path=f"/notebook/{notebook_id}",
                     timeout=remaining,
-                    retry_server_errors=False,
+                    single_attempt=True,
                 )
-                if not result or not result[0]:
+                if time.monotonic() >= end or not result or not result[0]:
                     return None
-                answer, prompt = result[0][:2]
+                # We request two pairs, newest first. Without a request ID we
+                # can only trust a unique new prompt. Check the previous pair
+                # even on the first poll, before we have pinned a prompt ID.
+                page = result[0]
+                if len(page) == 4:
+                    previous_answer, previous_prompt = page[2:]
+                    if previous_answer[2] != 2 or previous_prompt[2] != 1:
+                        return None
+                    sec, ns = previous_prompt[1]
+                    if sec * 1_000_000_000 + ns >= started_ns:
+                        return None
+                elif len(page) != 2 or (len(result) > 1 and result[1]):
+                    return None
+                answer, prompt = page[:2]
                 if answer[2] != 2 or prompt[2] != 1 or prompt[3] != question:
                     return None
                 # Another client may submit the same question while we poll.
+                if not isinstance(prompt[0], str) or not prompt[0]:
+                    return None
                 if prompt_id is not None and prompt[0] != prompt_id:
                     return None
                 prompt_id = prompt[0]
@@ -513,7 +528,10 @@ class ConversationMixin(BaseClient):
                 if frame[2][0] != conversation_id or frame[4][-1] != 1:
                     return None
                 if isinstance(frame[0], str) and frame[0].strip():
-                    return frame[0], self._extract_citation_data(frame[4]), conversation_id
+                    citations = self._extract_citation_data(frame[4])
+                    if time.monotonic() >= end:
+                        return None
+                    return frame[0], citations, conversation_id
                 return None
             except (_httpx.HTTPError, NotebookLMError, IndexError, TypeError, ValueError, KeyError):
                 # Keep the original transport exception if recovery is unavailable.

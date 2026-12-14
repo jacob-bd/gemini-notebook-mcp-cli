@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.5] - 2026-12-14
+
+### Fixed
+
+- **Recover completed answers after a chat disconnect.** If a consumer chat stream drops, the CLI and MCP server can retrieve the saved answer and citations from chat history without resending the question. Recovery checks for up to 60 seconds within the remaining query budget. If the match is ambiguous or the answer arrives too late, you still get the original connection error. Thanks to [@flywinger](https://github.com/flywinger) for reproducing the issue and contributing the fix in [#449](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/449).
+
 ## [0.19.4] - 2026-12-13
 
 ### Added

@@ -171,6 +171,8 @@ class NotebookLMClient(
         output_path: str,
         artifact_id: str | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
+        *,
+        as_video: bool = False,
     ) -> str:
         """Download audio via synchronous compatibility wrapper."""
         return asyncio.run(
@@ -180,6 +182,7 @@ class NotebookLMClient(
                 output_path,
                 artifact_id,
                 progress_callback=progress_callback,
+                as_video=as_video,
             )
         )
 
@@ -189,6 +192,8 @@ class NotebookLMClient(
         output_path: str,
         artifact_id: str | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
+        *,
+        as_video: bool = False,
     ) -> str:
         """Download audio asynchronously for service/CLI callers."""
         return await DownloadMixin.download_audio(
@@ -197,6 +202,7 @@ class NotebookLMClient(
             output_path,
             artifact_id,
             progress_callback=progress_callback,
+            as_video=as_video,
         )
 
     def download_video(  # type: ignore[override]

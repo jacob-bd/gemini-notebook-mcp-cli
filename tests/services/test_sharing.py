@@ -251,3 +251,76 @@ class TestBulkInviteCollaborators:
 
         assert "Google denied the invitation" in exc_info.value.user_message
         assert exc_info.value.provider_code == 7
+
+
+class TestArtifactSharingUrls:
+    """Test optional artifact_id direct sharing URLs across sharing service functions."""
+
+    def test_get_share_status_with_artifact_id(self, mock_client):
+        mock_client._base_host = "notebook.google.com"
+        mock_client.get_share_status.return_value = MockShareStatus(
+            is_public=True,
+            access_level="public",
+            collaborators=[],
+            public_link="https://notebook.google.com/notebook/nb-123",
+        )
+
+        result = get_share_status(mock_client, "nb-123", artifact_id="art-456")
+
+        assert result["artifact_id"] == "art-456"
+        assert (
+            result["artifact_url"] == "https://notebook.google.com/notebook/nb-123/artifact/art-456"
+        )
+        assert "can view this notebook" in result["artifact_access_note"]
+
+    def test_set_public_access_true_with_artifact_id(self, mock_client):
+        mock_client._base_host = "notebook.google.com"
+        mock_client.set_public_access.return_value = "https://notebook.google.com/notebook/nb-123"
+
+        result = set_public_access(mock_client, "nb-123", is_public=True, artifact_id="art-456")
+
+        assert result["is_public"] is True
+        assert result["artifact_id"] == "art-456"
+        assert (
+            result["artifact_url"] == "https://notebook.google.com/notebook/nb-123/artifact/art-456"
+        )
+        assert "can view this notebook" in result["artifact_access_note"]
+
+    def test_set_public_access_false_with_artifact_id_clears_url(self, mock_client):
+        mock_client.set_public_access.return_value = None
+
+        result = set_public_access(mock_client, "nb-123", is_public=False, artifact_id="art-456")
+
+        assert result["is_public"] is False
+        assert result["artifact_id"] == "art-456"
+        assert result["artifact_url"] is None
+        assert "can view this notebook" in result["artifact_access_note"]
+
+    def test_invite_collaborator_with_artifact_id(self, mock_client):
+        mock_client._base_host = "notebook.google.com"
+        mock_client.add_collaborator.return_value = True
+
+        result = invite_collaborator(
+            mock_client, "nb-123", "alice@example.com", "viewer", artifact_id="art-456"
+        )
+
+        assert result["artifact_id"] == "art-456"
+        assert (
+            result["artifact_url"] == "https://notebook.google.com/notebook/nb-123/artifact/art-456"
+        )
+
+    def test_bulk_invite_with_artifact_id(self, mock_client):
+        mock_client._base_host = "notebook.google.com"
+        mock_client.add_collaborators_bulk.return_value = True
+
+        result = invite_collaborators_bulk(
+            mock_client,
+            "nb-123",
+            [{"email": "alice@example.com", "role": "viewer"}],
+            artifact_id="art-456",
+        )
+
+        assert result["artifact_id"] == "art-456"
+        assert (
+            result["artifact_url"] == "https://notebook.google.com/notebook/nb-123/artifact/art-456"
+        )

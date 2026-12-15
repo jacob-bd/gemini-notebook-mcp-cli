@@ -144,6 +144,33 @@ class StudioMixin(BaseClient):
 
         return None
 
+    def _extract_audio_video_url(self, artifact_data: list[Any]) -> str | None:
+        """Extract the visualizer video/mp4 URL from an audio artifact payload, if present."""
+        if len(artifact_data) <= 6:
+            return None
+        audio_options = artifact_data[6]
+        if not isinstance(audio_options, list) or len(audio_options) <= 5:
+            return None
+        media_list = audio_options[5]
+        if not isinstance(media_list, list):
+            return None
+
+        fallback: str | None = None
+        for item in media_list:
+            if (
+                isinstance(item, list)
+                and len(item) > 2
+                and isinstance(item[0], str)
+                and item[0].startswith("http")
+                and isinstance(item[2], str)
+                and item[2].lower().startswith("video/")
+            ):
+                if item[1] == 4:
+                    return item[0]
+                if fallback is None:
+                    fallback = item[0]
+        return fallback
+
     @staticmethod
     def _coerce_source_ids(raw: Any) -> list[str]:
         """Coerce a raw source list into UUID strings.
@@ -707,6 +734,7 @@ class StudioMixin(BaseClient):
         title = artifact_data[1] if len(artifact_data) > 1 else ""
         type_code = artifact_data[2] if len(artifact_data) > 2 else None
         audio_url = None
+        audio_video_url = None
         video_url = None
         duration_seconds = None
 
@@ -715,9 +743,22 @@ class StudioMixin(BaseClient):
             audio_options = artifact_data[6]
             if isinstance(audio_options, list) and len(audio_options) > 3:
                 audio_url = self._extract_audio_media_url(artifact_data)
-                # Duration is often at position 9
-                if len(audio_options) > 9 and isinstance(audio_options[9], list):
-                    duration_seconds = audio_options[9][0] if audio_options[9] else None
+                audio_video_url = self._extract_audio_video_url(artifact_data)
+                # Duration is at position 9 (classic) or position 6 (Immersive: [seconds, nanos])
+                if (
+                    len(audio_options) > 9
+                    and isinstance(audio_options[9], list)
+                    and audio_options[9]
+                ):
+                    duration_seconds = audio_options[9][0]
+                elif (
+                    len(audio_options) > 6
+                    and isinstance(audio_options[6], list)
+                    and audio_options[6]
+                    and isinstance(audio_options[6][0], int)
+                    and not isinstance(audio_options[6][0], bool)
+                ):
+                    duration_seconds = audio_options[6][0]
 
         # Video artifacts have URLs at position 8
         if type_code == self.STUDIO_TYPE_VIDEO and len(artifact_data) > 8:
@@ -907,6 +948,9 @@ class StudioMixin(BaseClient):
         audio_format = None
         target_duration_minutes = None
         archetype_id = None
+        show_description = None
+        speaker_descriptions = None
+        sound_direction = None
         source_ids = self._extract_artifact_source_ids(artifact_data, type_code)
 
         if type_code == self.STUDIO_TYPE_AUDIO and len(artifact_data) > 6:
@@ -930,6 +974,25 @@ class StudioMixin(BaseClient):
                         and not isinstance(inner[8], bool)
                     ):
                         target_duration_minutes = inner[8]
+                    if len(inner) > 9 and isinstance(inner[9], str) and inner[9].strip():
+                        show_description = inner[9].strip()
+                    if len(inner) > 10 and isinstance(inner[10], list):
+                        parsed_speakers: list[dict[str, str]] = []
+                        for sp in inner[10]:
+                            if (
+                                isinstance(sp, list)
+                                and len(sp) >= 2
+                                and isinstance(sp[1], str)
+                                and sp[1].strip()
+                            ):
+                                entry: dict[str, str] = {"description": sp[1].strip()}
+                                if isinstance(sp[0], str) and sp[0].strip():
+                                    entry["name"] = sp[0].strip()
+                                parsed_speakers.append(entry)
+                        if parsed_speakers:
+                            speaker_descriptions = parsed_speakers
+                    if len(inner) > 11 and isinstance(inner[11], str) and inner[11].strip():
+                        sound_direction = inner[11].strip()
 
         elif type_code == self.STUDIO_TYPE_VIDEO and len(artifact_data) > 8:
             options_data = artifact_data[8]
@@ -991,6 +1054,7 @@ class StudioMixin(BaseClient):
             "source_ids": source_ids,
             "visual_style_prompt": visual_style_prompt,
             "audio_url": audio_url,
+            "audio_video_url": audio_video_url,
             "video_url": video_url,
             "infographic_url": infographic_url,
             "slide_deck_url": slide_deck_url,
@@ -1009,6 +1073,9 @@ class StudioMixin(BaseClient):
             "audio_format": audio_format,
             "target_duration_minutes": target_duration_minutes,
             "archetype_id": archetype_id,
+            "show_description": show_description,
+            "speaker_descriptions": speaker_descriptions,
+            "sound_direction": sound_direction,
         }
 
     @staticmethod
@@ -1053,6 +1120,7 @@ class StudioMixin(BaseClient):
             "source_ids": [],
             "visual_style_prompt": None,
             "audio_url": None,
+            "audio_video_url": None,
             "video_url": None,
             "infographic_url": None,
             "slide_deck_url": None,
@@ -1071,6 +1139,9 @@ class StudioMixin(BaseClient):
             "audio_format": None,
             "target_duration_minutes": None,
             "archetype_id": None,
+            "show_description": None,
+            "speaker_descriptions": None,
+            "sound_direction": None,
         }
 
     def poll_studio_status(self, notebook_id: str) -> list[dict[str, Any]]:

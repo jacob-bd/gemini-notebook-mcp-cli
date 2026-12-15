@@ -1141,11 +1141,27 @@ def download_audio_verb(
     notebook: str = typer.Argument(..., help="Notebook ID or alias"),
     output: str | None = typer.Option(None, "--output", "-o", help="Output filename"),
     artifact_id: str | None = typer.Option(None, "--id", help="Specific artifact ID"),
+    audio_format: str = typer.Option(
+        "audio",
+        "--format",
+        "-f",
+        help="Download format: audio (m4a, default) or video (visualizer mp4 when available)",
+    ),
+    as_video: bool = typer.Option(
+        False,
+        "--video",
+        help="Download as visualizer video (.mp4) instead of audio (.m4a)",
+    ),
     no_progress: bool = typer.Option(False, "--no-progress", help="Disable download progress bar"),
 ) -> None:
-    """Download audio overview."""
+    """Download audio overview (or visualizer video with --video)."""
     download_audio(
-        notebook_id=notebook, output=output, artifact_id=artifact_id, no_progress=no_progress
+        notebook_id=notebook,
+        output=output,
+        artifact_id=artifact_id,
+        audio_format=audio_format,
+        as_video=as_video,
+        no_progress=no_progress,
     )
 
 

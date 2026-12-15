@@ -384,10 +384,13 @@ def studio_status(
                 - elapsed_seconds: Seconds since created_at (present while queued or in_progress)
                 - error_reason: Failure guidance when status is failed
               With include_details=True, artifacts also include prompts, source IDs,
-              report content, media URLs (audio_url, video_url, infographic_url,
-              slide_deck_url), slide_deck_page_count / comic_page_count, per-page
-              `pages` metadata (caption + intended panel/slide script text for comics
-              and slide decks), comic_url, and other rich fields.
+              direct browser/share link (`artifact_url`), report content, media URLs
+              (`audio_url`, `audio_video_url` visualizer MP4, `video_url`, `infographic_url`,
+              `slide_deck_url`), Immersive Audio production metadata (`duration_seconds`,
+              `audio_format`, `target_duration_minutes`, `archetype_id`, `show_description`,
+              `speaker_descriptions`, `sound_direction`), slide_deck_page_count /
+              comic_page_count, per-page `pages` metadata (caption + intended panel/slide
+              script text for comics and slide decks), comic_url, and other rich fields.
             - summary: Counts of total, completed, in_progress, queued
             - pagination: returned, offset, limit, and has_more
     """

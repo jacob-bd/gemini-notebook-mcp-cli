@@ -824,6 +824,7 @@ class TestComicStatusAndExtraction:
             "source_ids": [],
             "visual_style_prompt": None,
             "audio_url": None,
+            "audio_video_url": None,
             "video_url": None,
             "infographic_url": None,
             "slide_deck_url": None,
@@ -842,6 +843,9 @@ class TestComicStatusAndExtraction:
             "audio_format": None,
             "target_duration_minutes": None,
             "archetype_id": None,
+            "show_description": None,
+            "speaker_descriptions": None,
+            "sound_direction": None,
         }
         assert by_id["c-good"]["type"] == "comic"
         assert any("Could not parse studio artifact" in r.getMessage() for r in caplog.records)
@@ -1133,3 +1137,59 @@ class TestInteractiveSiteCore:
                 "text": "TITLE SLIDE\nWelcome",
             }
         ]
+
+    def test_poll_studio_status_extracts_immersive_audio_video_duration_and_production_spec(self):
+        client = StudioMixin(cookies={"test": "cookie"}, csrf_token="test")
+
+        raw_immersive = [
+            "imm-1",
+            "The Corroded Bronze Gears",
+            StudioMixin.STUDIO_TYPE_AUDIO,
+            [[["src-1"]]],
+            3,
+            None,
+            [
+                None,
+                [
+                    "Take a museum walk through the gears.",
+                    None,
+                    None,
+                    [["src-1"]],
+                    "en",
+                    None,
+                    6,
+                    "field_tape",
+                    5,
+                    "A field-tape tour of the bronze gears.",
+                    [["Clara", "Warm curator"], ["Theo", "Curious engineer"]],
+                    "Echoing museum gallery ambience with quiet footsteps.",
+                ],
+                None,
+                None,
+                None,
+                [
+                    ["https://example.com/audio-hls", 1, "audio/mp4"],
+                    ["https://example.com/audio.m4a", 4, "audio/mp4"],
+                    ["https://example.com/visualizer.mp4", 4, "video/mp4"],
+                ],
+                [299, 135999000],
+            ],
+        ]
+
+        client._call_rpc = MagicMock(return_value=[[raw_immersive]])
+        artifacts = client.poll_studio_status("nb-1")
+
+        assert len(artifacts) == 1
+        art = artifacts[0]
+        assert art["audio_format"] == "immersive"
+        assert art["target_duration_minutes"] == 5
+        assert art["archetype_id"] == "field_tape"
+        assert art["audio_url"] == "https://example.com/audio-hls"
+        assert art["audio_video_url"] == "https://example.com/visualizer.mp4"
+        assert art["duration_seconds"] == 299
+        assert art["show_description"] == "A field-tape tour of the bronze gears."
+        assert art["speaker_descriptions"] == [
+            {"name": "Clara", "description": "Warm curator"},
+            {"name": "Theo", "description": "Curious engineer"},
+        ]
+        assert art["sound_direction"] == "Echoing museum gallery ambience with quiet footsteps."

@@ -1,6 +1,6 @@
 ---
 name: nlm-skill
-version: "0.20.0"
+version: "0.20.1"
 description: 'Expert guide for the Gemini Notebook (formerly Google NotebookLM) CLI (`nlm`) and MCP server - interfaces for Gemini Notebook. Use this skill when users want to interact with Gemini Notebook programmatically, including: creating/managing notebooks, checking plan usage and quota windows, adding sources (URLs, YouTube, text, Google Drive), generating content (podcasts, immersive audio shows, reports, interactive reports, interactive sites/web apps, quizzes, flashcards, mind maps, slides, infographics, comics, videos, data tables), conducting research, chatting with sources, or automating Gemini Notebook workflows. Triggers on mentions of "nlm", "notebooklm", "Gemini Notebook", "plan usage", "quota", "podcast generation", "audio overview", "immersive audio", "immersive overview", "immersive show", "comic", "interactive site", "interactive app", "make me a site", "web app", "interactive report", "lesson report", "refactor document", "critique draft", or any Gemini Notebook-related automation task.'
 ---
 
@@ -818,7 +818,8 @@ nlm studio status <nb-id> --json --mcp-compatible  # MCP-shaped paginated output
 nlm video list <nb-id> --json                      # List videos only
 
 # Download artifacts
-nlm download audio <nb-id> --output podcast.m4a   # AAC/MP4; .mp3 is rejected
+nlm download audio <nb-id> --output podcast.m4a                      # AAC/MP4 audio (.mp3 is rejected)
+nlm download audio <nb-id> --video --output show.mp4                 # Visualizer MP4 video (when available, e.g. Immersive Audio)
 nlm download video <nb-id> --output video.mp4
 nlm download report <nb-id> --output report.md
 nlm download file <nb-id> --id <artifact-id> --output export.bin  # Generic type-10 file export
@@ -964,7 +965,10 @@ nlm notebook query <nb-id> "follow-up question" --conversation-id <conversation-
 Use `notebook_share_status` to check, `notebook_share_public` to enable/disable
 public links, and `notebook_share_invite` for one collaborator. Use
 `notebook_share_batch` with `recipients=[{"email": "...", "role":
-"viewer|editor"}]` and `confirm=True` for multiple collaborators.
+"viewer|editor"}]` and `confirm=True` for multiple collaborators. Pass optional
+`artifact_id` to any sharing tool to also receive the direct artifact share URL
+(`artifact_url`); note that only people who can view the notebook can view the
+shared artifact.
 For an invite error with provider code 7, Google denied permission but may not
 identify the cause. Check notebook ownership, the recipient address, and
 account or domain sharing restrictions. Public-link access changes who can
@@ -975,16 +979,18 @@ host to a fixed `notebooklm.google.com` or `notebook.google.com` domain.
 #### CLI Commands
 
 ```bash
-# Check sharing status
+# Check sharing status (optionally include a direct artifact share link)
 nlm share status <nb-id>
+nlm share status <nb-id> --artifact-id <artifact-id>
 
 # Enable/disable public link
-nlm share public <nb-id>          # Enable
-nlm share public <nb-id> --off    # Disable
+nlm share public <nb-id>                             # Enable
+nlm share public <nb-id> --artifact-id <artifact-id> # Enable + print direct artifact link
+nlm share private <nb-id>                            # Disable
 
 # Invite collaborator
 nlm share invite <nb-id> user@example.com
-nlm share invite <nb-id> user@example.com --role editor
+nlm share invite <nb-id> user@example.com --role editor --artifact-id <artifact-id>
 ```
 
 ### 9. Aliases (UUID Shortcuts)

@@ -5,6 +5,14 @@ from ..core.data_types import Collaborator, ShareStatus
 from ..core.errors import RPCError
 from ._compat import TypedDict
 from .errors import ServiceError, ValidationError
+from .notebooks import notebook_url
+
+_ARTIFACT_ACCESS_NOTE = "Only people who can view this notebook can open the shared artifact link."
+
+
+def artifact_share_url(client: NotebookLMClient, notebook_id: str, artifact_id: str) -> str:
+    """Build the direct shareable URL for a studio artifact within a notebook."""
+    return f"{notebook_url(client, notebook_id)}/artifact/{artifact_id}"
 
 
 class CollaboratorInfo(TypedDict):
@@ -16,7 +24,7 @@ class CollaboratorInfo(TypedDict):
     display_name: str | None
 
 
-class ShareStatusResult(TypedDict):
+class ShareStatusResult(TypedDict, total=False):
     """Result of a share status check."""
 
     notebook_id: str
@@ -25,24 +33,33 @@ class ShareStatusResult(TypedDict):
     public_link: str | None
     collaborators: list[CollaboratorInfo]
     collaborator_count: int
+    artifact_id: str
+    artifact_url: str | None
+    artifact_access_note: str
 
 
-class PublicAccessResult(TypedDict):
+class PublicAccessResult(TypedDict, total=False):
     """Result of a public access change."""
 
     notebook_id: str
     is_public: bool
     public_link: str | None
     message: str
+    artifact_id: str
+    artifact_url: str | None
+    artifact_access_note: str
 
 
-class InviteResult(TypedDict):
+class InviteResult(TypedDict, total=False):
     """Result of a collaborator invitation."""
 
     notebook_id: str
     email: str
     role: str
     message: str
+    artifact_id: str
+    artifact_url: str
+    artifact_access_note: str
 
 
 class RecipientInfo(TypedDict):
@@ -52,13 +69,16 @@ class RecipientInfo(TypedDict):
     role: str
 
 
-class BulkInviteResult(TypedDict):
+class BulkInviteResult(TypedDict, total=False):
     """Result of a bulk collaborator invitation."""
 
     notebook_id: str
     invited_count: int
     recipients: list[RecipientInfo]
     message: str
+    artifact_id: str
+    artifact_url: str
+    artifact_access_note: str
 
 
 def _collaborator_to_dict(c: Collaborator) -> CollaboratorInfo:
@@ -89,12 +109,18 @@ def _invitation_rpc_error(error: RPCError, *, bulk: bool) -> ServiceError:
     return ServiceError(f"Failed to invite {'collaborators' if bulk else 'collaborator'}: {error}")
 
 
-def get_share_status(client: NotebookLMClient, notebook_id: str) -> ShareStatusResult:
-    """Get sharing status and collaborators for a notebook.
+def get_share_status(
+    client: NotebookLMClient,
+    notebook_id: str,
+    *,
+    artifact_id: str | None = None,
+) -> ShareStatusResult:
+    """Get sharing status and collaborators for a notebook (and optional artifact link).
 
     Args:
         client: Authenticated NotebookLM client
         notebook_id: Notebook UUID
+        artifact_id: Optional studio artifact UUID to include its direct share URL
 
     Returns:
         ShareStatusResult with collaborators and access info
@@ -105,7 +131,7 @@ def get_share_status(client: NotebookLMClient, notebook_id: str) -> ShareStatusR
     try:
         status: ShareStatus = client.get_share_status(notebook_id)
         collaborators = [_collaborator_to_dict(c) for c in status.collaborators]
-        return {
+        result: ShareStatusResult = {
             "notebook_id": notebook_id,
             "is_public": status.is_public,
             "access_level": status.access_level,
@@ -113,6 +139,12 @@ def get_share_status(client: NotebookLMClient, notebook_id: str) -> ShareStatusR
             "collaborators": collaborators,
             "collaborator_count": len(collaborators),
         }
+        clean_aid = artifact_id.strip() if isinstance(artifact_id, str) else ""
+        if clean_aid:
+            result["artifact_id"] = clean_aid
+            result["artifact_url"] = artifact_share_url(client, notebook_id, clean_aid)
+            result["artifact_access_note"] = _ARTIFACT_ACCESS_NOTE
+        return result
     except Exception as e:
         raise ServiceError(f"Failed to get share status: {e}") from e
 
@@ -121,13 +153,16 @@ def set_public_access(
     client: NotebookLMClient,
     notebook_id: str,
     is_public: bool,
+    *,
+    artifact_id: str | None = None,
 ) -> PublicAccessResult:
-    """Enable or disable public link access.
+    """Enable or disable public link access (optionally returning a direct artifact link).
 
     Args:
         client: Authenticated NotebookLM client
         notebook_id: Notebook UUID
         is_public: True to enable, False to disable
+        artifact_id: Optional studio artifact UUID to return its direct share URL
 
     Returns:
         PublicAccessResult with link info
@@ -137,20 +172,35 @@ def set_public_access(
     """
     try:
         result = client.set_public_access(notebook_id, is_public)
+        clean_aid = artifact_id.strip() if isinstance(artifact_id, str) else ""
         if is_public:
-            return {
+            payload: PublicAccessResult = {
                 "notebook_id": notebook_id,
                 "is_public": True,
                 "public_link": result,
                 "message": "Public link access enabled.",
             }
+            if clean_aid:
+                payload["artifact_id"] = clean_aid
+                payload["artifact_url"] = artifact_share_url(client, notebook_id, clean_aid)
+                payload["artifact_access_note"] = _ARTIFACT_ACCESS_NOTE
+                payload["message"] = (
+                    "Public link access enabled. Anyone with the link can view this notebook "
+                    "and the shared artifact."
+                )
+            return payload
         else:
-            return {
+            payload = {
                 "notebook_id": notebook_id,
                 "is_public": False,
                 "public_link": None,
                 "message": "Public link access disabled.",
             }
+            if clean_aid:
+                payload["artifact_id"] = clean_aid
+                payload["artifact_url"] = None
+                payload["artifact_access_note"] = _ARTIFACT_ACCESS_NOTE
+            return payload
     except Exception as e:
         raise ServiceError(f"Failed to set public access: {e}") from e
 
@@ -160,6 +210,8 @@ def invite_collaborator(
     notebook_id: str,
     email: str,
     role: str = "viewer",
+    *,
+    artifact_id: str | None = None,
 ) -> InviteResult:
     """Invite a collaborator by email.
 
@@ -168,6 +220,7 @@ def invite_collaborator(
         notebook_id: Notebook UUID
         email: Email address to invite
         role: "viewer" or "editor"
+        artifact_id: Optional studio artifact UUID to include its direct share URL
 
     Returns:
         InviteResult with invitation details
@@ -186,12 +239,18 @@ def invite_collaborator(
     try:
         result = client.add_collaborator(notebook_id, email, clean_role)
         if result:
-            return {
+            payload: InviteResult = {
                 "notebook_id": notebook_id,
                 "email": email,
                 "role": clean_role,
                 "message": f"Invited {email} as {clean_role}.",
             }
+            clean_aid = artifact_id.strip() if isinstance(artifact_id, str) else ""
+            if clean_aid:
+                payload["artifact_id"] = clean_aid
+                payload["artifact_url"] = artifact_share_url(client, notebook_id, clean_aid)
+                payload["artifact_access_note"] = _ARTIFACT_ACCESS_NOTE
+            return payload
         raise ServiceError(
             "Invitation returned falsy result",
             user_message="Invitation may have failed — no confirmation from API.",
@@ -208,6 +267,8 @@ def invite_collaborators_bulk(
     client: NotebookLMClient,
     notebook_id: str,
     recipients: list[dict],
+    *,
+    artifact_id: str | None = None,
 ) -> BulkInviteResult:
     """Invite multiple collaborators in a single API call.
 
@@ -216,6 +277,7 @@ def invite_collaborators_bulk(
         notebook_id: Notebook UUID
         recipients: List of dicts, each with 'email' (str) and optional 'role' (str).
                     Role defaults to 'viewer' if not specified.
+        artifact_id: Optional studio artifact UUID to include its direct share URL
 
     Returns:
         BulkInviteResult with invitation summary
@@ -251,12 +313,18 @@ def invite_collaborators_bulk(
         result = client.add_collaborators_bulk(notebook_id, cleaned_recipients)
         if result:
             emails_str = ", ".join(r["email"] for r in cleaned_recipients)
-            return {
+            payload: BulkInviteResult = {
                 "notebook_id": notebook_id,
                 "invited_count": len(cleaned_recipients),
                 "recipients": cleaned_recipients,
                 "message": f"Invited {len(cleaned_recipients)} collaborators: {emails_str}",
             }
+            clean_aid = artifact_id.strip() if isinstance(artifact_id, str) else ""
+            if clean_aid:
+                payload["artifact_id"] = clean_aid
+                payload["artifact_url"] = artifact_share_url(client, notebook_id, clean_aid)
+                payload["artifact_access_note"] = _ARTIFACT_ACCESS_NOTE
+            return payload
         raise ServiceError(
             "Bulk invitation returned falsy result",
             user_message="Bulk invitation may have failed — no confirmation from API.",

@@ -68,6 +68,7 @@ def _collect_pairs():
         ("describe_source_verb", verbs.describe_source_verb, source.describe_source, set()),
         ("query_notebook_verb", verbs.query_notebook_verb, notebook.query_notebook, set()),
         ("content_source_verb", verbs.content_source_verb, source.get_source_content, set()),
+        ("download_audio_verb", verbs.download_audio_verb, download.download_audio, set()),
         ("download_slides_verb", verbs.download_slides_verb, download.download_slide_deck, set()),
         ("download_all_verb", verbs.download_all_verb, download.download_all_cmd, set()),
         ("download_comic_verb", verbs.download_comic_verb, download.download_comic, set()),

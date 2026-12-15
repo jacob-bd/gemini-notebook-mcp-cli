@@ -221,6 +221,7 @@ def test_download_artifact_forwards_readiness_options():
         output_format="json",
         slide_deck_format="pdf",
         comic_format="pdf",
+        audio_format="audio",
         pages=None,
         uniform_pages=False,
         enforce_root=True,
@@ -275,6 +276,7 @@ def test_download_artifact_forwards_comic_png_and_pages():
         output_format="json",
         slide_deck_format="pdf",
         comic_format="png",
+        audio_format="audio",
         pages=[2],
         uniform_pages=False,
         enforce_root=True,
@@ -282,6 +284,30 @@ def test_download_artifact_forwards_comic_png_and_pages():
         wait_timeout=180.0,
         poll_interval=5.0,
     )
+
+
+def test_download_artifact_forwards_audio_video_format():
+    mock_client = MagicMock()
+    service_result = {"artifact_type": "audio", "path": "/tmp/show.mp4"}
+
+    with (
+        patch("notebooklm_tools.mcp.tools.downloads.get_client", return_value=mock_client),
+        patch(
+            "notebooklm_tools.mcp.tools.downloads.downloads_service.download_async",
+            new=AsyncMock(return_value=service_result),
+        ) as download_async,
+    ):
+        result = downloads.download_artifact(
+            notebook_id="nb-1",
+            artifact_type="audio",
+            output_path="show.mp4",
+            artifact_id="art-1",
+            audio_format="video",
+        )
+
+    assert result["status"] == "success"
+    assert download_async.await_args.kwargs["audio_format"] == "video"
+    assert download_async.await_args.kwargs["artifact_id"] == "art-1"
 
 
 def test_download_artifact_forwards_comic_uniform_pages():

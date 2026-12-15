@@ -470,14 +470,18 @@ class DownloadMixin(BaseClient):
         output_path: str,
         artifact_id: str | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
+        *,
+        as_video: bool = False,
     ) -> str:
-        """Download an Audio Overview to a file.
+        """Download an Audio Overview (audio .m4a or visualizer .mp4 video) to a file.
 
         Args:
             notebook_id: The notebook ID.
-            output_path: Path to save the audio file (MP4/MP3).
+            output_path: Path to save the audio (.m4a) or visualizer video (.mp4) file.
             artifact_id: Specific artifact ID, or uses first completed audio.
             progress_callback: Optional callback(bytes_downloaded, total_bytes).
+            as_video: When True, download the visualizer ``video/mp4`` stream instead
+                of the audio-only stream (available on Immersive and supported Audio Overviews).
 
         Returns:
             The output path.
@@ -510,6 +514,30 @@ class DownloadMixin(BaseClient):
                 media_list = metadata[5]
                 if not isinstance(media_list, list) or len(media_list) == 0:
                     raise ArtifactParseError("audio", details="No media URLs found in metadata")
+
+                if as_video:
+                    video_url = None
+                    for item in media_list:
+                        if (
+                            isinstance(item, list)
+                            and len(item) > 2
+                            and isinstance(item[0], str)
+                            and item[0].startswith("http")
+                            and isinstance(item[2], str)
+                            and item[2].lower().startswith("video/")
+                        ):
+                            if item[1] == 4:
+                                return item[0]
+                            if video_url is None:
+                                video_url = item[0]
+                    if not video_url:
+                        raise ArtifactDownloadError(
+                            "audio",
+                            details=(
+                                "No visualizer video (video/mp4) available for this audio overview"
+                            ),
+                        )
+                    return video_url
 
                 # Look for a downloadable audio/mp4 URL.
                 # Google's media list contains multiple entries:

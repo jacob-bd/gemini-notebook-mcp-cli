@@ -9,7 +9,12 @@
   - `nlm audio shows <nb-id> [--language ...] [--json]` (also `--preview N -o clip.mp3` or `--create N --minutes 10 --confirm`)
   - `nlm audio preview <nb-id> --focus "..." [-o preview.mp3] [--json]`
   - `nlm audio create <nb-id> --format immersive --minutes 10 --focus "..." --confirm` (or `--show-json '<json>'` / `--show-json @show.json`)
-  - Download finished episode: `nlm download audio <nb-id> --artifact-id <id> --output episode.m4a` (note: full episodes download as `.m4a` AAC/MP4; preview clips are `.mp3`).
+  - Download finished episode:
+    - Audio (`.m4a` AAC/MP4): `nlm download audio <nb-id> --id <artifact-id> --output episode.m4a` (preview clips are `.mp3`)
+    - Visualizer video (`.mp4`): `nlm download audio <nb-id> --id <artifact-id> --video --output episode.mp4` (MCP: `download_artifact(..., artifact_type="audio", audio_format="video", output_path="episode.mp4")`)
+  - Share direct link / inspect prompt & sources:
+    - Direct link & sharing: `nlm share public <nb-id> --artifact-id <artifact-id>` or `nlm share invite <nb-id> user@example.com --artifact-id <artifact-id>` (MCP: `notebook_share_public` / `notebook_share_invite` / `notebook_share_status` with `artifact_id=...`). *Note: only people who can view the notebook can view the shared artifact.*
+    - Inspect prompt, sources & production spec: `nlm studio status <nb-id> --artifact-id <artifact-id> --full --json` (MCP: `studio_status(..., artifact_id=<id>, include_details=True)` — returns `custom_instructions`, `source_ids`, `duration_seconds`, `artifact_url`, `audio_video_url`, `show_description`, `speaker_descriptions`, `sound_direction`).
 
 > **Core Philosophy:** Immersive Audio (Beta) is a full audio-production studio — it combines multi-voice casting, show formats, original music beds, spatial room acoustics, and sound effects across **5 to 40 minutes**. A vague one-liner wastes that capability. **Whenever a user asks for an Immersive Audio overview, ALWAYS run the guided consultation below** so the finished show matches their exact listening goal, format, voices, soundscape, pacing, and length.
 

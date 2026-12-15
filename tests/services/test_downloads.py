@@ -184,6 +184,45 @@ class TestDownloadAsync:
         assert result["path"] == "/tmp/audio.m4a"
 
     @pytest.mark.asyncio
+    async def test_download_audio_as_video(self, mock_client):
+        mock_client.download_audio = AsyncMock(return_value="/tmp/show.mp4")
+        result = await download_async(
+            mock_client, "nb-1", "audio", "/tmp/show.mp4", audio_format="video"
+        )
+        assert result["artifact_type"] == "audio"
+        assert result["path"] == "/tmp/show.mp4"
+        mock_client.download_audio.assert_awaited_once_with(
+            "nb-1", "/tmp/show.mp4", None, progress_callback=None, as_video=True
+        )
+
+    @pytest.mark.asyncio
+    async def test_download_audio_video_rejects_audio_extension(self, mock_client):
+        with pytest.raises(ValidationError, match="MP4 video"):
+            await download_async(
+                mock_client, "nb-1", "audio", "/tmp/show.m4a", audio_format="video"
+            )
+
+    @pytest.mark.asyncio
+    async def test_download_audio_rejects_invalid_audio_format(self, mock_client):
+        with pytest.raises(ValidationError, match="Invalid audio format"):
+            await download_async(mock_client, "nb-1", "audio", "/tmp/show.mp4", audio_format="wav")
+
+    @pytest.mark.asyncio
+    async def test_download_audio_video_missing_surfaces_clear_service_error(self, mock_client):
+        mock_client.download_audio = AsyncMock(
+            side_effect=ArtifactDownloadError(
+                "audio",
+                details="No visualizer video (video/mp4) available for this audio overview",
+            )
+        )
+        with pytest.raises(ServiceError) as exc_info:
+            await download_async(
+                mock_client, "nb-1", "audio", "/tmp/show.mp4", audio_format="video"
+            )
+        assert "visualizer video" in exc_info.value.user_message.lower()
+        assert "audio_format='audio'" in (exc_info.value.hint or "")
+
+    @pytest.mark.asyncio
     async def test_download_video(self, mock_client):
         result = await download_async(mock_client, "nb-1", "video", "/tmp/v.mp4")
         assert result["path"] == "/tmp/video.mp4"

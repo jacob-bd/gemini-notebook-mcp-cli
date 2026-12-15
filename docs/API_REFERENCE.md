@@ -796,6 +796,12 @@ audio_options_immersive = [
 - **`sqTeoe` (Studio Format Catalog):** `params = [[2, null, null, [1, null*9, [1]], [[1, 25, 4, 8, 10, 14, 2, 3, 6]]], null, 1]` → returns available audio formats at `result[0][0]`, with Immersive as `[6, "Immersive", desc, [5, 10, 20, 30, 40]]`.
 - **`otmP3b` (`LabsTailwindOrchestrationService.GeneratePromptSuggestions`):** `params = [[2, null, [1], [1, null*9, [1, 3]]], notebook_id, [[sid], ...], 12, null, null, language]` → returns fresh AI-suggested shows `[[title, premise, null, [archetype_id, [null, speaker_summary, sound_summary]]], ...]`. Non-deterministic per call.
 - **`lC8lld` (`LabsTailwindOrchestrationService.GenerateImmersiveAudioPreview`):** `params = [config, notebook_id, [[sid], ...], premise, archetype_id, language, preview_spec]` → returns `[base64_mp3, "audio/mpeg", [secs, nanos], show_description, [[speaker_name, speaker_desc], ...], sound_direction]`.
+- **Visualizer Video & Immersive Metadata in `gArtLc` (verified live 2026-12-15):**
+  - `artifact[6][5]` contains media entries; entry with `item[1] == 4` and `item[2] == "video/mp4"` is the downloadable visualizer `.mp4` ("Download video" in the UI).
+  - `artifact[6][6]` is `[duration_seconds, duration_nanos]` for Immersive Audio (classic audio uses `artifact[6][9]`).
+  - `artifact[6][1][9..11]` preserves `show_description`, `speaker_descriptions`, and `sound_direction` when created from a preview-locked show.
+- **Artifact Direct Share / Open-in-New-Tab URL (verified live 2026-12-15):**
+  - Consumer accounts use notebook-level sharing (`JFMDGd` / `QDyure`) with direct artifact route `{base_url}/notebook/{notebook_id}/artifact/{artifact_id}` ("Only those who can view the notebook can view the shared Audio Overview"). Standalone `qU0ey` (`GetArtifactSharingSettings`) currently returns `INVALID_ARGUMENT` (code 3) on consumer accounts.
 
 #### Video Overview Request
 ```python

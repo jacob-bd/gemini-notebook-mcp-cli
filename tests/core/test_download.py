@@ -615,6 +615,52 @@ class TestDownloadMixinMethods:
         assert mixin._download_url.await_count == 2
 
     @pytest.mark.asyncio
+    async def test_download_audio_as_video_selects_visualizer_mp4(self):
+        mixin = DownloadMixin(cookies={"test": "cookie"}, csrf_token="test")
+        audio_url = "https://contribution.usercontent.google.com/download?c=audio"
+        video_url = "https://contribution.usercontent.google.com/download?c=visualizer"
+        artifact = [
+            "imm-1",
+            "Immersive Show",
+            mixin.STUDIO_TYPE_AUDIO,
+            [],
+            3,
+            None,
+            [
+                None,
+                ["Prompt", None, None, [["src-1"]], "en", None, 6, "field_tape", 5],
+                None,
+                None,
+                None,
+                [
+                    [audio_url, 4, "audio/mp4"],
+                    [video_url, 4, "video/mp4"],
+                ],
+                [299, 0],
+            ],
+        ]
+        mixin._list_raw = Mock(return_value=[artifact])
+        mixin._download_url = AsyncMock(return_value="/tmp/show.mp4")
+
+        result = await mixin.download_audio(
+            "nb-1", "/tmp/show.mp4", artifact_id="imm-1", as_video=True
+        )
+
+        assert result == "/tmp/show.mp4"
+        mixin._download_url.assert_awaited_once_with(video_url, "/tmp/show.mp4", None)
+
+    @pytest.mark.asyncio
+    async def test_download_audio_as_video_raises_when_visualizer_missing(self):
+        mixin = DownloadMixin(cookies={"test": "cookie"}, csrf_token="test")
+        mixin._list_raw = Mock(return_value=[self._audio_artifact("https://example.com/audio.m4a")])
+        mixin._download_url = AsyncMock()
+
+        with pytest.raises(ArtifactDownloadError, match="No visualizer video"):
+            await mixin.download_audio("nb-1", "/tmp/show.mp4", artifact_id="art-1", as_video=True)
+
+        mixin._download_url.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_download_video_retries_transient_google_media_404(self):
         mixin = DownloadMixin(cookies={"test": "cookie"}, csrf_token="test")
         first_url = "https://lh3.googleusercontent.com/notebooklm/video-1"

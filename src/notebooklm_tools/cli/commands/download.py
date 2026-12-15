@@ -63,6 +63,7 @@ def _streaming_download(
     no_progress: bool,
     default_suffix: str,
     description: str,
+    audio_format: str = "audio",
     slide_deck_format: str = "pdf",
     comic_format: str = "pdf",
     pages: str | None = None,
@@ -85,6 +86,7 @@ def _streaming_download(
                     path,
                     artifact_id=artifact_id,
                     progress_callback=cb,
+                    audio_format=audio_format,
                     slide_deck_format=slide_deck_format,
                     comic_format=comic_format,
                     pages=pages,
@@ -105,9 +107,12 @@ def _streaming_download(
                 f"{unit}{plural} ({img_fmt}) to: {saved}"
             )
         else:
-            console.print(
-                f"[green]✓[/green] Downloaded {artifact_type.replace('_', ' ')} to: {saved}"
+            label = (
+                "audio visualizer video"
+                if artifact_type == "audio" and audio_format == "video"
+                else artifact_type.replace("_", " ")
             )
+            console.print(f"[green]✓[/green] Downloaded {label} to: {saved}")
             if result.get("uniform_pages_applied"):
                 scaled = result.get("scaled_page_count", 0)
                 console.print(
@@ -400,14 +405,48 @@ def download_all_cmd(
 def download_audio(
     notebook_id: str = typer.Argument(..., help="Notebook ID"),
     output: str | None = typer.Option(
-        None, "--output", "-o", help="Output path (default: ./{notebook_id}_audio.m4a)"
+        None,
+        "--output",
+        "-o",
+        help="Output path (default: ./{notebook_id}_audio.m4a or _audio.mp4 with --video)",
     ),
     artifact_id: str | None = typer.Option(None, "--id", help="Specific artifact ID"),
+    audio_format: str = typer.Option(
+        "audio",
+        "--format",
+        "-f",
+        help="Download format: audio (m4a, default) or video (visualizer mp4 when available)",
+    ),
+    as_video: bool = typer.Option(
+        False,
+        "--video",
+        help="Download as visualizer video (.mp4) instead of audio (.m4a)",
+    ),
     no_progress: bool = typer.Option(False, "--no-progress", help="Disable download progress bar"),
 ):
-    """Download Audio Overview."""
+    """Download Audio Overview (audio .m4a by default, or visualizer .mp4 with --video)."""
+    normalized_format = audio_format.lower()
+    if normalized_format not in downloads_service.VALID_AUDIO_FORMATS:
+        err_console.print(
+            f"[red]Error:[/red] Invalid audio format '{audio_format}'. "
+            f"Valid formats: {', '.join(downloads_service.VALID_AUDIO_FORMATS)}"
+        )
+        raise typer.Exit(1)
+
+    effective_format = "video" if as_video else normalized_format
+    default_suffix = "audio.mp4" if effective_format == "video" else "audio.m4a"
+    description = (
+        "Downloading audio visualizer video" if effective_format == "video" else "Downloading audio"
+    )
     _streaming_download(
-        notebook_id, "audio", output, artifact_id, no_progress, "audio.m4a", "Downloading audio"
+        notebook_id,
+        "audio",
+        output,
+        artifact_id,
+        no_progress,
+        default_suffix,
+        description,
+        audio_format=effective_format,
     )
 
 

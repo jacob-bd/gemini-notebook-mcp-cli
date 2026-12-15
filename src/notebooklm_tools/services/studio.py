@@ -150,6 +150,8 @@ class ArtifactInfo(TypedDict, total=False):
     visual_style_prompt: str | None
     source_ids: list[str]
     audio_url: str | None
+    audio_video_url: str | None
+    artifact_url: str | None
     video_url: str | None
     infographic_url: str | None
     slide_deck_url: str | None
@@ -166,6 +168,9 @@ class ArtifactInfo(TypedDict, total=False):
     audio_format: str | None
     target_duration_minutes: int | None
     archetype_id: str | None
+    show_description: str | None
+    speaker_descriptions: list[dict[str, str]] | None
+    sound_direction: str | None
 
 
 class ImmersiveShow(TypedDict, total=False):
@@ -1219,6 +1224,10 @@ def get_studio_status(
             if isinstance(raw_artifact.get("audio_url"), str)
             or raw_artifact.get("audio_url") is None
             else None,
+            "audio_video_url": raw_artifact.get("audio_video_url")
+            if isinstance(raw_artifact.get("audio_video_url"), str)
+            or raw_artifact.get("audio_video_url") is None
+            else None,
             "video_url": raw_artifact.get("video_url")
             if isinstance(raw_artifact.get("video_url"), str)
             or raw_artifact.get("video_url") is None
@@ -1281,6 +1290,18 @@ def get_studio_status(
             if isinstance(raw_artifact.get("archetype_id"), str)
             or raw_artifact.get("archetype_id") is None
             else None,
+            "show_description": raw_artifact.get("show_description")
+            if isinstance(raw_artifact.get("show_description"), str)
+            or raw_artifact.get("show_description") is None
+            else None,
+            "speaker_descriptions": raw_artifact.get("speaker_descriptions")
+            if isinstance(raw_artifact.get("speaker_descriptions"), list)
+            or raw_artifact.get("speaker_descriptions") is None
+            else None,
+            "sound_direction": raw_artifact.get("sound_direction")
+            if isinstance(raw_artifact.get("sound_direction"), str)
+            or raw_artifact.get("sound_direction") is None
+            else None,
             "source_ids": [
                 sid for sid in (raw_artifact.get("source_ids") or []) if isinstance(sid, str)
             ],
@@ -1291,6 +1312,11 @@ def get_studio_status(
         raw_artifact_id = raw_artifact.get("artifact_id")
         if isinstance(raw_artifact_id, str):
             artifact["artifact_id"] = raw_artifact_id
+            from .notebooks import notebook_url as _notebook_url
+
+            artifact["artifact_url"] = (
+                f"{_notebook_url(client, notebook_id)}/artifact/{raw_artifact_id}"
+            )
         artifacts.append(artifact)
 
     # Also fetch mind maps

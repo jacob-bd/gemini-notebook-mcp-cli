@@ -37,6 +37,7 @@ VALID_ARTIFACT_TYPES = (
 )
 
 VALID_OUTPUT_FORMATS = ("json", "markdown", "html")
+VALID_AUDIO_FORMATS = ("audio", "video")
 VALID_SLIDE_DECK_FORMATS = ("pdf", "pptx", "png", "jpg")
 VALID_COMIC_FORMATS = ("pdf", "png", "jpg")
 IMAGE_PAGE_FORMATS = ("png", "jpg")
@@ -210,6 +211,25 @@ _SENSITIVE_FILES = {
 }
 
 _MISMATCHED_AUDIO_EXTENSIONS = {".mp3", ".wav", ".ogg", ".flac", ".aiff", ".wma"}
+_MISMATCHED_AUDIO_VIDEO_EXTENSIONS = {".m4a", ".mp3", ".wav", ".ogg", ".flac", ".aiff", ".wma"}
+
+
+def validate_audio_format(audio_format: str) -> None:
+    """Validate audio download format (audio vs visualizer video)."""
+    if audio_format not in VALID_AUDIO_FORMATS:
+        raise ValidationError(
+            f"Invalid audio format '{audio_format}'. Valid formats: {', '.join(VALID_AUDIO_FORMATS)}"
+        )
+
+
+def validate_audio_video_extension(output_path: str) -> None:
+    """Reject audio-only extensions when downloading the visualizer video/mp4 stream."""
+    suffix = Path(output_path).suffix.lower()
+    if suffix in _MISMATCHED_AUDIO_VIDEO_EXTENSIONS:
+        raise ValidationError(
+            f"Audio visualizer video is delivered as MP4 video; cannot honor '{suffix}' suffix. "
+            "Use a .mp4 extension (e.g. show.mp4)."
+        )
 
 
 def validate_audio_extension(output_path: str) -> None:
@@ -437,6 +457,14 @@ def download_sync(
                 ),
                 hint="Create it again; check studio status for the failed artifact.",
             ) from e
+        if "no visualizer video" in e.details.lower():
+            raise ServiceError(
+                f"Failed to download {artifact_type}: {e}",
+                user_message=(
+                    "This audio overview does not have a visualizer video (video/mp4) stream available."
+                ),
+                hint="Download the audio stream instead (audio_format='audio' / .m4a).",
+            ) from e
         raise ServiceError(
             f"Failed to download {artifact_type}: {e}",
             user_message=f"Download failed for {artifact_type}.",
@@ -557,6 +585,7 @@ async def _download_once_async(
     progress_callback: Callable[[int, int], None] | None,
     slide_deck_format: str,
     comic_format: str = "pdf",
+    audio_format: str = "audio",
     pages: list[int] | None = None,
     uniform_pages: bool = False,
 ) -> DownloadResult:
@@ -572,6 +601,7 @@ async def _download_once_async(
             progress_callback,
             slide_deck_format=slide_deck_format,
             comic_format=comic_format,
+            audio_format=audio_format,
             pages=pages,
         )
     except (ValidationError, ServiceError):
@@ -615,6 +645,14 @@ async def _download_once_async(
                     "so there is nothing to download."
                 ),
                 hint="Create it again; check studio status for the failed artifact.",
+            ) from e
+        if "no visualizer video" in e.details.lower():
+            raise ServiceError(
+                f"Failed to download {artifact_type}: {e}",
+                user_message=(
+                    "This audio overview does not have a visualizer video (video/mp4) stream available."
+                ),
+                hint="Download the audio stream instead (audio_format='audio' / .m4a).",
             ) from e
         raise ServiceError(
             f"Failed to download {artifact_type}: {e}",
@@ -672,6 +710,7 @@ async def download_async(
     progress_callback: Callable[[int, int], None] | None = None,
     slide_deck_format: str = "pdf",
     comic_format: str = "pdf",
+    audio_format: str = "audio",
     pages: Sequence[int] | str | None = None,
     *,
     uniform_pages: bool = False,
@@ -717,9 +756,14 @@ async def download_async(
 
     slide_deck_format = slide_deck_format.lower()
     comic_format = comic_format.lower()
+    audio_format = audio_format.lower()
 
     if artifact_type == "audio":
-        validate_audio_extension(output_path)
+        validate_audio_format(audio_format)
+        if audio_format == "video":
+            validate_audio_video_extension(output_path)
+        else:
+            validate_audio_extension(output_path)
     if artifact_type in INTERACTIVE_TYPES:
         validate_output_format(output_format)
     if artifact_type == "slide_deck":
@@ -760,6 +804,7 @@ async def download_async(
                 progress_callback,
                 slide_deck_format,
                 comic_format=comic_format,
+                audio_format=audio_format,
                 pages=parsed_pages,
                 uniform_pages=uniform_pages,
             )
@@ -1352,6 +1397,7 @@ async def _dispatch_async(
     progress_callback: Callable[[int, int], None] | None,
     slide_deck_format: str = "pdf",
     comic_format: str = "pdf",
+    audio_format: str = "audio",
     pages: list[int] | None = None,
 ) -> Any:
     """Route to the correct async client method."""
@@ -1379,12 +1425,14 @@ async def _dispatch_async(
     # Streaming types (async client methods)
     elif artifact_type == "audio":
         download_audio = _get_download_method(client, "download_audio_async", "download_audio")
+        extra_kwargs: dict[str, Any] = {"as_video": True} if audio_format == "video" else {}
         return await _resolve_download_result(
             download_audio(
                 notebook_id,
                 output_path,
                 artifact_id,
                 progress_callback=progress_callback,
+                **extra_kwargs,
             )
         )
     elif artifact_type == "video":

@@ -118,3 +118,33 @@ def test_download_file_surfaces_auth_error_with_login_hint(tmp_path):
     assert "Authentication expired while downloading file" in result.output
     assert "nlm login" in result.output
     assert not (tmp_path / "artifact.bin").exists()
+
+
+def test_download_audio_video_flag_routes_to_visualizer_mp4():
+    with patch("notebooklm_tools.cli.commands.download._streaming_download") as streaming_download:
+        result = CliRunner().invoke(
+            download.app,
+            ["audio", "nb-1", "--id", "art-1", "--video", "--no-progress"],
+        )
+
+    assert result.exit_code == 0
+    streaming_download.assert_called_once_with(
+        "nb-1",
+        "audio",
+        None,
+        "art-1",
+        True,
+        "audio.mp4",
+        "Downloading audio visualizer video",
+        audio_format="video",
+    )
+
+
+def test_download_audio_rejects_invalid_format_option():
+    result = CliRunner().invoke(
+        download.app,
+        ["audio", "nb-1", "--format", "wav"],
+    )
+
+    assert result.exit_code == 1
+    assert "Invalid audio format" in result.output

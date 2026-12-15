@@ -308,8 +308,10 @@ class JsonFormatter(Formatter):
     ARTIFACT_FULL_FIELDS = (
         "title",
         "url",
+        "artifact_url",
         "created_at",
         "audio_url",
+        "audio_video_url",
         "video_url",
         "infographic_url",
         "slide_deck_url",
@@ -325,6 +327,9 @@ class JsonFormatter(Formatter):
         "audio_format",
         "target_duration_minutes",
         "archetype_id",
+        "show_description",
+        "speaker_descriptions",
+        "sound_direction",
         "source_ids",
     )
 

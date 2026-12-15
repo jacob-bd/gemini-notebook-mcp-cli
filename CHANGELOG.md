@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-15
+
+### Added
+
+- **Download Audio Overviews as Visualizer Video (`.mp4`):**
+  - Added `audio_format="video"` to MCP `download_artifact` (default remains `"audio"` for `.m4a`) and `--video` / `--format video` to CLI `nlm download audio` (and `nlm download audio` verb parity). Downloads Google's `video/mp4` visualizer stream from Audio Overviews (such as Immersive Audio) when available, matching Gemini Notebook's "Download video" menu action.
+  - Added extension validation (rejecting `.m4a`/`.mp3` when downloading visualizer video) and a clear hint if an audio artifact has no visualizer stream.
+- **Direct Artifact Sharing Links (`artifact_id`):**
+  - Added optional `artifact_id` to MCP `notebook_share_status`, `notebook_share_public`, `notebook_share_invite`, and `notebook_share_batch`, and `--artifact-id` / `--id` to CLI `nlm share status`, `public`, `private`, `invite`, and `batch` (plus `--json` on `public` and `private`).
+  - Returns the direct artifact link (`{base_url}/notebook/{notebook_id}/artifact/{artifact_id}`, matching Gemini Notebook's "Share" / "Open in new tab" route) along with the access note that only people who can view the notebook can view the shared artifact.
+- **Full "View prompt and sources" & Immersive Audio Metadata in `studio_status`:**
+  - Exposed `artifact_url`, `audio_video_url`, `show_description`, `speaker_descriptions`, and `sound_direction` in `studio_status(include_details=True)` and CLI `nlm studio status --full --json`.
+
+### Fixed
+
+- **Immersive Audio duration parsing:** Fixed `duration_seconds` extraction in `StudioMixin._parse_studio_artifact` to fall back to `audio_options[6][0]` (`[seconds, nanos]`) used by Immersive Audio artifacts (classic audio uses `audio_options[9][0]`).
+
 ## [0.20.0] - 2026-12-15
 
 ### Added

@@ -1,7 +1,7 @@
 ---
 name: nlm-skill
-version: "0.19.5"
-description: 'Expert guide for the Gemini Notebook (formerly Google NotebookLM) CLI (`nlm`) and MCP server - interfaces for Gemini Notebook. Use this skill when users want to interact with Gemini Notebook programmatically, including: creating/managing notebooks, checking plan usage and quota windows, adding sources (URLs, YouTube, text, Google Drive), generating content (podcasts, reports, interactive reports, interactive sites/web apps, quizzes, flashcards, mind maps, slides, infographics, comics, videos, data tables), conducting research, chatting with sources, or automating Gemini Notebook workflows. Triggers on mentions of "nlm", "notebooklm", "Gemini Notebook", "plan usage", "quota", "podcast generation", "audio overview", "comic", "interactive site", "interactive app", "make me a site", "web app", "interactive report", "lesson report", "refactor document", "critique draft", or any Gemini Notebook-related automation task.'
+version: "0.20.0"
+description: 'Expert guide for the Gemini Notebook (formerly Google NotebookLM) CLI (`nlm`) and MCP server - interfaces for Gemini Notebook. Use this skill when users want to interact with Gemini Notebook programmatically, including: creating/managing notebooks, checking plan usage and quota windows, adding sources (URLs, YouTube, text, Google Drive), generating content (podcasts, immersive audio shows, reports, interactive reports, interactive sites/web apps, quizzes, flashcards, mind maps, slides, infographics, comics, videos, data tables), conducting research, chatting with sources, or automating Gemini Notebook workflows. Triggers on mentions of "nlm", "notebooklm", "Gemini Notebook", "plan usage", "quota", "podcast generation", "audio overview", "immersive audio", "immersive overview", "immersive show", "comic", "interactive site", "interactive app", "make me a site", "web app", "interactive report", "lesson report", "refactor document", "critique draft", or any Gemini Notebook-related automation task.'
 ---
 
 # Gemini Notebook CLI & MCP Expert
@@ -65,7 +65,7 @@ nlm usage --json        # Return usage data as machine-readable JSON
 10. **DO NOT launch REPL**: Never use `nlm chat start` - it opens an interactive REPL that AI tools cannot control. Use `nlm notebook query` for one-shot Q&A instead.
 11. **Choose output format wisely**: Default output (no flags) is compact and token-efficient—use it for status checks. Use `--quiet` to capture IDs for piping. Only use `--json` when you need to parse specific fields programmatically.
 12. **Use `--help` when unsure**: Run `nlm <command> --help` to see available options and flags for any command.
-13. **Studio: fast track by default**: Infer format/style/prompt silently—one compact line, then `studio_create(confirm=True)`. No intake questionnaires. Fast track reduces clarifying questions, not the confirm gate. **Cinematic video and interactive sites (`site`) are always guided** (read **[references/interactive-sites-guide.md](references/interactive-sites-guide.md)** before building a site). Full preview only when vague, high-stakes, cinematic, interactive site, or user asks. See **[references/studio-prompting-guide.md](references/studio-prompting-guide.md)**.
+13. **Studio: fast track by default**: Infer format/style/prompt silently—one compact line, then `studio_create(confirm=True)`. No intake questionnaires. Fast track reduces clarifying questions, not the confirm gate. **Immersive audio (`audio_format="immersive"`), cinematic video, and interactive sites (`site`) are always guided** — read **[references/immersive-audio-guide.md](references/immersive-audio-guide.md)** before creating an immersive audio show (fetch live suggested shows first, then ask concise tailoring questions across duration, show format, hosts/voice persona, music/soundscape, pace, and tone) and **[references/interactive-sites-guide.md](references/interactive-sites-guide.md)** before building a site. Full preview only when vague, high-stakes, immersive audio, cinematic, interactive site, or user asks. See **[references/studio-prompting-guide.md](references/studio-prompting-guide.md)**.
 14. **Check plan usage before quota-limited work**: Run `nlm usage` (MCP: `usage_get`) before expensive chat or Studio work when budget availability matters. It reports measured compute usage, remaining percentage, and UTC reset times for the rolling and weekly windows. If the check returns an authentication error, refresh the session instead of treating the allowance as exhausted.
 
 **Current MCP surface:** 55 tools. Consolidated action tools include `note`,
@@ -96,6 +96,8 @@ User wants to...
 │
 ├─► Generate content from sources (→ Studio Prompting for optimal focus_prompt)
 │   ├─► Podcast/Audio → nlm audio create <nb-id> --confirm
+│   ├─► Immersive Audio (Beta) → nlm audio shows <nb-id> → nlm audio create <nb-id> --format immersive --minutes 10 --focus "..." --confirm
+│   │   (ALWAYS guided: read references/immersive-audio-guide.md first!)
 │   ├─► Written summary → nlm report create <nb-id> --confirm
 │   ├─► Study materials → nlm quiz/flashcards create <nb-id> --confirm
 │   ├─► Visual content → nlm mindmap/slides/infographic/comic create <nb-id> --confirm
@@ -450,7 +452,7 @@ Use `studio_create` with `artifact_type` and type-specific options. All require 
 
 | artifact_type | Key Options                                                                                                                                                                                                           |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `audio`       | `audio_format`: deep_dive/brief/critique/debate, `audio_length`: short/default/long                                                                                                                                   |
+| `audio`       | `audio_format`: deep_dive/brief/critique/debate/**immersive**, `audio_length`: short/default/long (classic formats only), `audio_minutes`: 5/10/20/30/40 (immersive only, default 5), `immersive_show` (optional show dict/JSON from `studio_status(action="immersive_shows")` or `action="immersive_preview"`). **Immersive is always guided** — read [references/immersive-audio-guide.md](references/immersive-audio-guide.md) |
 | `video`       | `video_format`: explainer/brief/cinematic/short, `visual_style`: auto_select/classic/whiteboard/kawaii/anime/watercolor/retro_print/heritage/paper_craft (not for cinematic/short), `video_style_prompt`              |
 | `report`      | `report_format`: Briefing Doc/Study Guide/Blog Post/Create Your Own/**Interactive**, `report_template` (Interactive only; `learning_overview`), `custom_prompt`                                                        |
 | `quiz`        | `question_count`, `difficulty`: easy/medium/hard                                                                                                                                                                      |
@@ -484,6 +486,18 @@ subtag, not the prompt, to choose the Audio Overview accent. For example,
 Latin-American Spanish. `NOTEBOOKLM_HL` can set the same regional locale as
 the default. Treat this as observed upstream behavior, not a guaranteed API
 contract.
+
+**Immersive Audio (`audio_format="immersive"`, Beta):** Rich audio shows with
+music, soundscapes, custom casting, and 5–40 minute fixed durations (`audio_minutes`:
+`5`, `10`, `20`, `30`, or `40`; do not pass `audio_length`). Discover fresh
+AI-suggested shows with `studio_status(notebook_id, action="immersive_shows")`
+(`nlm audio shows <nb-id>`), optionally audition a ~25-second MP3 preview and lock
+its voice/sound production spec with `studio_status(notebook_id, action="immersive_preview")`
+(`nlm audio preview <nb-id>`), then generate via `studio_create(artifact_type="audio",
+audio_format="immersive", audio_minutes=..., immersive_show=..., focus_prompt=...,
+confirm=True)`. **ALWAYS read [references/immersive-audio-guide.md](references/immersive-audio-guide.md)
+and consult the user before generating** (show the live suggested shows + ask tailored
+questions across duration, format, hosts/voices, music/soundscape, pace, and tone).
 
 **Comics (what to choose and how to run one):**
 
@@ -622,12 +636,18 @@ video, and data-table:
 - `--language <code>`: BCP-47 code (`en`, `es-ES`, `es-US`, `es-419`, `fr`, etc.)
 
 ```bash
-# Audio (Podcast)
+# Audio (Podcast & Immersive Audio)
 nlm audio create <id> --confirm
 nlm audio create <id> --format deep_dive --length default --confirm
 nlm audio create <id> --format brief --focus "key topic" --confirm
-# Formats: deep_dive, brief, critique, debate
-# Lengths: short, default, long
+nlm audio shows <id>                                          # List AI-suggested Immersive shows
+nlm audio shows <id> --preview 1 -o preview.mp3               # Generate ~25s MP3 preview of show #1
+nlm audio shows <id> --create 1 --minutes 10 --confirm        # Create Immersive episode from show #1
+nlm audio preview <id> --focus "Show premise..." -o clip.mp3 --json
+nlm audio create <id> --format immersive --minutes 20 --focus "Make this a chaptered documentary..." --confirm
+# Formats: deep_dive, brief, critique, debate, immersive
+# Lengths (classic): short, default, long
+# Minutes (immersive): 5, 10, 20, 30, 40 (default: 5)
 
 # Report
 nlm report create <id> --confirm
@@ -729,6 +749,7 @@ nlm data-table create <id> "Extract all dates and events" --confirm
 | ------------------------ | --------------------------------------------------- |
 | Podcast / learn          | audio: `deep_dive`, `default`                       |
 | Quick audio recap        | audio: `brief`, `short`                             |
+| Immersive audio show     | audio: `immersive` — **always guided**, read `references/immersive-audio-guide.md` |
 | Teach / explain          | video: `explainer`                                  |
 | Exec video summary       | video: `brief`                                      |
 | Narrative / launch video | video: `cinematic` + full brief in focus            |
@@ -746,8 +767,10 @@ nlm data-table create <id> "Extract all dates and events" --confirm
 
 #### MCP Tools
 
-Use `studio_status` to check progress, rename with `action="rename"`, or inspect
-supported types with `action="list_types"`. Failed artifacts include
+Use `studio_status` to check progress, rename with `action="rename"`, inspect
+supported types with `action="list_types"`, fetch AI-suggested Immersive Audio
+shows with `action="immersive_shows"`, or generate a ~25s Immersive Audio preview
+clip + production spec with `action="immersive_preview"`. Failed artifacts include
 `error_reason`. Detailed mode also includes `source_ids`; an empty list means
 the upstream payload did not expose provenance, not necessarily that no
 sources were used. Use `download_artifact` with `artifact_type` and
@@ -1293,7 +1316,7 @@ Wait between operations to avoid rate limits:
 - Source operations: 2 seconds
 - Content generation: run sequentially; after a rate limit, wait 1-2 minutes
 - Research operations: 2 seconds
-- Query operations: 2 seconds
+- Query operations: run sequentially per notebook (wait ~2 seconds between queries; avoid parallel queries to the same notebook, or pass `new_conversation=True` / `--new-conversation` when independent) to prevent query-backend `RESOURCE_EXHAUSTED` throttling
 - Before quota-limited chat or Studio work, check `nlm usage` (MCP: `usage_get`)
   to see the rolling and weekly percentages and reset timestamps.
 
@@ -1301,6 +1324,7 @@ Wait between operations to avoid rate limits:
 
 For detailed information, see:
 
+- **[references/immersive-audio-guide.md](references/immersive-audio-guide.md)**: Immersive Audio (`audio_format="immersive"`) — guided tuning questionnaire, live suggested shows + preview workflow, all 6 native customization dimensions (Music, Speed, Voice, Format, Hosts, Tone), and enhanced prompt recipes
 - **[references/interactive-sites-guide.md](references/interactive-sites-guide.md)**: Interactive Sites (`site`) — guided design consultation, detailed spec templates, bold frontend craft rules, 8 archetype blueprints, revision playbook, and QA/privacy checklist
 - **[references/studio-prompting-guide.md](references/studio-prompting-guide.md)**: Studio prompt best practices, fast vs guided modes, per-artifact decision trees
 - **[references/studio-prompt-examples.md](references/studio-prompt-examples.md)**: Copy-paste prompt templates and command examples

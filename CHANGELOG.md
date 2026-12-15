@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-15
+
+### Added
+
+- **Immersive Audio Overviews (Beta) support ([#451](https://github.com/jacob-bd/gemini-notebook-mcp-cli/issues/451)):**
+  - **Creation (MCP & CLI):** `studio_create(artifact_type="audio", audio_format="immersive", audio_minutes=5|10|20|30|40, immersive_show=..., focus_prompt=..., confirm=True)` and `nlm audio create <nb> --format immersive --minutes 5|10|20|30|40 [--archetype ...] [--show-json ...|@file.json] [--focus "..."] --confirm` (mirrored in `nlm create audio`). Classic formats (`deep_dive`, `brief`, `critique`, `debate`) remain unchanged.
+  - **AI-suggested shows & ~25s MP3 previews:** Discover fresh source-grounded shows via `studio_status(notebook_id, action="immersive_shows")` (`nlm audio shows <nb>`, with `--preview N` and `--create N`), and generate ~25-second MP3 preview clips + server-expanded production specs (`show_description`, `speaker_descriptions`, `sound_direction`) via `studio_status(notebook_id, action="immersive_preview")` (`nlm audio preview <nb>`). Passing the preview's `show_spec` into `immersive_show` locks the full episode to the preview's voices and soundscape.
+  - **Status metadata:** `studio_status` now extracts `audio_format`, `target_duration_minutes`, and `archetype_id` on audio artifacts.
+  - **Bundled skill & guided consultation flow:** Added `references/immersive-audio-guide.md` (included in `nlm skill install` and `nlm skill package`) and updated `SKILL.md`, `studio-prompting-guide.md`, and `studio-prompt-examples.md`. Immersive Audio is guided by default: agents inspect sources, fetch live suggested shows, and ask concise tailoring questions across all 6 native customization dimensions (Music, Speed, Voice, Format, Hosts, Tone) + duration before generating, backed by 7 ready-to-adapt show recipes.
+
+### Fixed
+
+- **Hardened `GenerateFreeFormStreamed` query requests and `RESOURCE_EXHAUSTED` diagnostics ([#450](https://github.com/jacob-bd/gemini-notebook-mcp-cli/issues/450)):**
+  - Aligned streamed notebook query HTTP headers with `BaseClient` (`Origin`, `Referer`, `X-Same-Domain`, browser `User-Agent`, and `X-Goog-Csrf-Token`) and persisted rotated `Set-Cookie` headers returned by the query stream.
+  - Extracted nested `UserDisplayableError` detail text in `ConversationMixin._extract_error_from_chunk()` and surfaced it on `QueryRejectedError` and `ServiceError`.
+  - Updated code-8 (`RESOURCE_EXHAUSTED`) query errors and skill/troubleshooting docs to distinguish plan usage limits (`nlm usage`) from query-backend rate-limiting / parallel queries colliding on the same `conversation_id`, with actionable guidance (`--new-conversation`, sequential queries per notebook, or `NOTEBOOKLM_RPC_TRANSPORT=cdp`).
+
+### Changed
+
+- Updated `pypdf` requirement to `>=5.0.0,<8.0` and refreshed lockfile ([#452](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/452)).
+
 ## [0.19.5] - 2026-12-14
 
 ### Fixed

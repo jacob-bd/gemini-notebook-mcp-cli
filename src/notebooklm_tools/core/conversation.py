@@ -15,7 +15,7 @@ from typing import Any, Protocol, cast
 
 import httpx as _httpx
 
-from .base import BaseClient
+from .base import BaseClient, _extract_user_message
 from .data_types import ConversationTurn
 from .errors import NotebookLMError
 
@@ -85,16 +85,25 @@ GOOGLE_ERROR_CODES = {
 class QueryRejectedError(NotebookLMError):
     """Raised when Google returns an error response instead of an answer."""
 
-    def __init__(self, error_code: int, error_type: str = "", raw_detail: str = "") -> None:
+    def __init__(
+        self,
+        error_code: int,
+        error_type: str = "",
+        raw_detail: str = "",
+        user_message: str = "",
+    ) -> None:
         code_name = GOOGLE_ERROR_CODES.get(error_code, "UNKNOWN")
         msg = f"Google rejected the query (error code {error_code}: {code_name})"
         if error_type:
             msg += f" [{error_type}]"
+        if user_message:
+            msg += f": {user_message}"
         super().__init__(msg)
         self.error_code = error_code
         self.code_name = code_name
         self.error_type = error_type
         self.raw_detail = raw_detail
+        self.user_message = user_message
 
 
 class _NotebookLookupProtocol(Protocol):
@@ -733,9 +742,18 @@ class ConversationMixin(BaseClient):
         url = f"{self._get_base_url()}{endpoint}?{query_string}"
 
         cookies = self._get_httpx_cookies()
-        # The streamed query endpoint is stricter than batchexecute and rejects
-        # form-encoded payloads without an explicit Content-Type header.
-        headers = {"Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"}
+        # Match BaseClient._get_client() browser headers on GenerateFreeFormStreamed
+        # so Google's query backend sees the same fingerprint as batchexecute calls.
+        base_url = self._get_base_url()
+        headers = {
+            "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+            "Origin": base_url,
+            "Referer": f"{base_url}/notebook/{notebook_id}" if notebook_id else f"{base_url}/",
+            "X-Same-Domain": "1",
+            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+        }
+        if self.csrf_token:
+            headers["X-Goog-Csrf-Token"] = self.csrf_token
         if self._cdp_rpc_transport_enabled():
             response_text = self._post_form_via_cdp(url, body, request_timeout)
 
@@ -756,6 +774,7 @@ class ConversationMixin(BaseClient):
                     client.stream("POST", url, content=body) as response,
                 ):
                     response.raise_for_status()
+                    self._capture_rotated_cookies(response)
                     answer_text, citation_data, server_conv_id = self._parse_query_response(
                         _debug_log_head(_iter_query_lines(response.iter_text()))
                     )
@@ -919,9 +938,28 @@ class ConversationMixin(BaseClient):
                 error_code=err["code"],
                 error_type=err.get("type", ""),
                 raw_detail=err.get("raw", ""),
+                user_message=err.get("user_message", ""),
             )
 
         return result, answer_citation_data, server_conv_id
+
+    def _capture_rotated_cookies(self, response: Any) -> None:
+        """Persist any Set-Cookie updates returned by the streamed query response."""
+        resp_cookies = getattr(response, "cookies", None)
+        if not resp_cookies or not hasattr(resp_cookies, "items"):
+            return
+        try:
+            rotated = dict(resp_cookies.items())
+        except Exception:
+            return
+        if not rotated:
+            return
+        with self._state_lock:
+            if isinstance(self.cookies, dict):
+                self.cookies.update(rotated)
+            if self._client is not None:
+                for name, value in rotated.items():
+                    self._client.cookies.set(name, value)
 
     def _extract_error_from_chunk(self, json_str: str) -> dict[str, Any] | None:
         """Check if a JSON chunk contains a Google API error.
@@ -958,15 +996,19 @@ class ConversationMixin(BaseClient):
                 continue
 
             error_type = ""
+            user_message = ""
             if len(error_info) > 2 and isinstance(error_info[2], list):
                 for detail in error_info[2]:
                     if isinstance(detail, list) and len(detail) > 0 and isinstance(detail[0], str):
                         error_type = detail[0]
+                        if len(detail) > 1:
+                            user_message = _extract_user_message(detail[1])
                         break
 
             return {
                 "code": error_code,
                 "type": error_type,
+                "user_message": user_message,
                 "raw": json_str[:500],
             }
 

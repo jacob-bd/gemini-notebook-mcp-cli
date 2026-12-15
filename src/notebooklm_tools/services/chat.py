@@ -87,17 +87,25 @@ def _query_rejected_service_error(error: QueryRejectedError, *, query_len: int =
         3: "The query request is invalid. Check the notebook ID, source IDs, and query arguments.",
         5: "The requested notebook or source was not found. Check the supplied IDs.",
         7: "Access to the requested notebook or source was denied.",
-        8: "NotebookLM temporarily rejected the query because a usage limit was reached.",
+        8: "NotebookLM temporarily rejected the query due to rate limiting or a usage limit.",
         16: "NotebookLM authentication is no longer valid. Run 'nlm login' and retry.",
     }
     hints = {
         3: "Correct the invalid notebook ID, source ID, or query argument before retrying.",
         5: "Verify that the notebook and selected sources still exist and belong to this account.",
         7: "Confirm that the active account has access to the notebook and selected sources.",
-        8: "Wait before retrying the query.",
+        8: (
+            "Check 'nlm usage' to confirm whether your plan allowance is exhausted. "
+            "If usage is low, wait a few minutes and run queries sequentially per notebook "
+            "(avoid parallel queries to the same notebook), or try --new-conversation / "
+            "NOTEBOOKLM_RPC_TRANSPORT=cdp."
+        ),
         16: "Run 'nlm login' for the active profile.",
     }
     user_message = messages.get(error.error_code, str(error))
+    provider_detail = getattr(error, "user_message", "")
+    if provider_detail and error.error_code in messages:
+        user_message = f"{user_message} Provider detail: {provider_detail}"
     hint = hints.get(error.error_code)
     if error.error_code == 3 and query_len > _CHAT_PROMPT_WARNING_CHARS:
         user_message = (

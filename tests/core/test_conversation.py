@@ -3,7 +3,7 @@
 
 import json
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import httpx
 import pytest
@@ -469,9 +469,13 @@ class TestQueryUsesServerConversationId:
         assert len(request_client_calls) == 1
         assert 0 < request_client_calls[0]["timeout"] <= 120.0 + 1e-9
         assert request_client_calls[0]["cookies"]
-        assert request_client_calls[0]["headers"] == {
-            "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"
-        }
+        headers = request_client_calls[0]["headers"]
+        assert headers["Content-Type"] == "application/x-www-form-urlencoded;charset=UTF-8"
+        assert headers["Origin"] == mixin._get_base_url()
+        assert headers["Referer"] == f"{mixin._get_base_url()}/notebook/nb-123"
+        assert headers["X-Same-Domain"] == "1"
+        assert headers["X-Goog-Csrf-Token"] == "test"
+        assert "Mozilla/5.0" in headers["User-Agent"]
         assert result["conversation_id"] == "server-conv-id"
 
     def test_falls_back_to_uuid_when_no_server_id(self):
@@ -1071,6 +1075,73 @@ class TestErrorDetection:
         err = QueryRejectedError(error_code=999)
         assert err.code_name == "UNKNOWN"
         assert "error code 999" in str(err)
+
+    def test_extract_error_from_chunk_extracts_user_displayable_message(self):
+        """UserDisplayableError text nested in item[5][2] is surfaced on QueryRejectedError."""
+        mixin = self._make_mixin()
+        error_type = "type.googleapis.com/google.internal.labs.tailwind.orchestration.v1.UserDisplayableError"
+        error_chunk = json.dumps(
+            [
+                [
+                    "wrb.fr",
+                    None,
+                    None,
+                    None,
+                    None,
+                    [8, None, [[error_type, [None, ["Too many concurrent requests"]]]]],
+                ]
+            ]
+        )
+        raw = self._build_raw_response(error_chunk)
+
+        with pytest.raises(QueryRejectedError) as exc_info:
+            mixin._parse_query_response(raw)
+
+        assert exc_info.value.error_code == 8
+        assert exc_info.value.user_message == "Too many concurrent requests"
+        assert "Too many concurrent requests" in str(exc_info.value)
+
+    def test_query_sends_browser_headers_and_captures_rotated_cookies(self):
+        """GenerateFreeFormStreamed sends browser-aligned headers and persists rotated cookies."""
+        mixin = ConversationMixin(cookies={"SID": "old-sid"}, csrf_token="csrf-xyz")
+        answer_chunk = json.dumps(
+            [["wrb.fr", None, json.dumps([["Answer text from server", None, [], None, [1]]])]]
+        )
+        raw_response = f")]}}'\n{len(answer_chunk)}\n{answer_chunk}\n"
+
+        mock_resp = MagicMock()
+        mock_resp.raise_for_status.return_value = None
+        mock_resp.iter_text.return_value = iter([raw_response])
+        mock_resp.cookies = {"SID": "new-sid", "__Secure-1PSIDTS": "rotated-ts"}
+
+        mock_stream_cm = MagicMock()
+        mock_stream_cm.__enter__.return_value = mock_resp
+        mock_stream_cm.__exit__.return_value = False
+
+        mock_http_client = MagicMock()
+        mock_http_client.stream.return_value = mock_stream_cm
+        mock_http_client.__enter__.return_value = mock_http_client
+        mock_http_client.__exit__.return_value = False
+
+        with patch(
+            "notebooklm_tools.core.conversation._httpx.Client", return_value=mock_http_client
+        ) as mock_client_cls:
+            result = mixin.query(
+                "nb-450",
+                "Hello?",
+                source_ids=["src-1"],
+                conversation_id="conv-1",
+            )
+
+        assert result["answer"] == "Answer text from server"
+        headers = mock_client_cls.call_args.kwargs["headers"]
+        assert headers["Origin"] == mixin._get_base_url()
+        assert headers["Referer"] == f"{mixin._get_base_url()}/notebook/nb-450"
+        assert headers["X-Same-Domain"] == "1"
+        assert headers["X-Goog-Csrf-Token"] == "csrf-xyz"
+        assert "Mozilla/5.0" in headers["User-Agent"]
+        assert mixin.cookies["SID"] == "new-sid"
+        assert mixin.cookies["__Secure-1PSIDTS"] == "rotated-ts"
 
 
 class TestCitationExtraction:

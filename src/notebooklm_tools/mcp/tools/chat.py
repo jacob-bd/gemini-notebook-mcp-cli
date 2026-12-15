@@ -29,6 +29,9 @@ async def notebook_query(
     """Ask AI about EXISTING sources already in notebook. NOT for finding new sources.
 
     Use research_start instead for: deep research, web search, find new sources, Drive search.
+    Run queries sequentially on a given notebook (or pass new_conversation=True for independent
+    questions) — parallel queries against the same notebook share one conversation ID and can
+    trigger temporary RESOURCE_EXHAUSTED throttling on Google's query backend.
 
     Args:
         notebook_id: Notebook UUID
@@ -111,6 +114,8 @@ def notebook_query_start(
     notebook_query_status with the query_id to get the result.
 
     Workflow: notebook_query_start -> poll notebook_query_status until completed.
+    Run queries sequentially on a given notebook (or pass new_conversation=True for independent
+    questions) to avoid conversation_id collisions and query-backend RESOURCE_EXHAUSTED throttling.
 
     Args:
         notebook_id: Notebook UUID

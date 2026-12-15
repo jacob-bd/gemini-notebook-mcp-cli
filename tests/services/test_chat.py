@@ -118,6 +118,24 @@ class TestQuery:
         assert "login" not in error.user_message.lower()
         assert "login" not in (error.hint or "").lower()
 
+    def test_resource_exhausted_surfaces_provider_detail_and_sequential_hint(self, mock_client):
+        mock_client.query.side_effect = QueryRejectedError(
+            8,
+            error_type="type.googleapis.com/...UserDisplayableError",
+            user_message="Try again shortly",
+        )
+
+        with pytest.raises(ServiceError) as exc_info:
+            query(mock_client, "nb-123", "question", source_ids=["src-1"])
+
+        error = exc_info.value
+        assert error.provider_code == 8
+        assert "rate limiting" in error.user_message.lower()
+        assert "Try again shortly" in error.user_message
+        assert "nlm usage" in (error.hint or "")
+        assert "sequentially" in (error.hint or "")
+        assert "--new-conversation" in (error.hint or "")
+
     def test_invalid_argument_on_long_query_suggests_shortening_prompt(self, mock_client):
         mock_client.query.side_effect = QueryRejectedError(3)
         long_prompt = "Summarize these architectural notes. " * 120  # > 3,500 chars

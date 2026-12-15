@@ -326,7 +326,9 @@ allowance window. Chat and Studio usage is measured against a rolling window
 3. **Implement throttling in scripts:**
 
    ```bash
-   # Run Studio/video creation sequentially; avoid parallel generation batches.
+   # Run Studio/video creation and notebook queries sequentially per notebook;
+   # parallel queries against the same notebook share one conversation_id and
+   # can trigger temporary RESOURCE_EXHAUSTED (code 8) throttling even at low nlm usage.
    # Wait 2 seconds between lightweight source operations.
    nlm source add $ID --url "..." && sleep 2
    nlm source add $ID --url "..." && sleep 2

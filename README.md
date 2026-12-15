@@ -8,24 +8,14 @@
 [![Python](https://img.shields.io/pypi/pyversions/notebooklm-mcp-cli)](https://pypi.org/project/notebooklm-mcp-cli/)
 [![License](https://img.shields.io/pypi/l/notebooklm-mcp-cli)](https://github.com/jacob-bd/gemini-notebook-mcp-cli/blob/main/LICENSE)
 
-**Programmatic access to Gemini Notebook** — via command-line interface (CLI) or Model Context Protocol (MCP) server.
+A CLI (`nlm`), MCP server (`notebooklm-mcp`), and bundled AI skill for Google's Gemini Notebook (formerly NotebookLM).
 
-> 🚨 **New: Protected login storage (recommended)**
-> Your saved Google login can now be encrypted, with its key kept in your computer's keychain instead of a plain file. We highly recommend everyone switch on a personal computer:
->
->     nlm auth storage set protected
->
-> 💡 You can also use the 'nlm setup' wizard and select the 'Credentials Protection' option in the wizard
-> 
-> Optional: nothing changes unless you turn it on. Servers, cron, Docker and SSH setups can keep the plain file.
-> 📖 [How it works](docs/AUTHENTICATION.md#protected-storage-protected-mode) · 📺 [Watch this short video](https://www.youtube.com/shorts/7ZmF_lwJh3M)
->
-> 🤖 Fun fact: this video was created by an agent using the gemini-notebook-mcp.
+Use it from your terminal or plug it into Claude, Codex, Gemini CLI, Cursor, Windsurf, and other AI tools. You can create and manage notebooks, add sources (URLs, YouTube, files, Google Drive), run Web and Drive research, chat with cited answers, and share notebooks or individual artifacts. It also generates and downloads every Studio format: Audio and Immersive Audio Overviews (`.m4a` and visualizer `.mp4`), Video Overviews, Slide Decks, Infographics, Reports, Interactive Reports, Interactive Sites, Comics, Mind Maps, Data Tables, Quizzes, and Flashcards.
 
-> **Note:** Personal/consumer accounts are tested regularly. Gemini Notebook Enterprise support is experimental. The documented `notebook.cloud.google.com` host has been live-verified with a project-qualified `global` deployment; other Enterprise host variants may require additional validation.
+> **Note:** Personal/consumer accounts are tested regularly. Gemini Notebook Enterprise support is experimental. The documented `notebook.cloud.google.com` host has been live-verified with a project-qualified `global` deployment; other Enterprise host variants may need extra validation.
 
 > ☕ **If you find notebooklm-mcp-cli useful, consider [buying me a coffee](https://buymeacoffee.com/jacobbd).**
-> It's free and built in my spare time — but testing every Gemini Notebook feature takes real time and resources. A coffee helps me cover it and keep shipping. Thank you! 🙏
+> It's free and built in my spare time, and testing every Gemini Notebook feature takes real time and resources. A coffee helps cover it and keeps updates shipping. Thank you!
 >
 > <a href="https://buymeacoffee.com/jacobbd"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="42"></a>
 
@@ -135,15 +125,16 @@ Then use natural language: _"Create a notebook about quantum computing and gener
 | Query notebook (persists to web UI)           | `nlm notebook query`            | `notebook_query`                     |
 | List/view/export/delete chat sessions         | `nlm chats list/get/export/delete` | `chat_list`/`chat_get`/`chat_export`/`chat_delete` |
 | Create Studio Content (Audio, Video, etc.)    | `nlm studio create`             | `studio_create`                      |
+| Immersive Audio (suggested shows & previews)  | `nlm audio shows/preview/create --format immersive` | `studio_status` + `studio_create` |
 | Interactive reports (read + embedded elements)| `nlm report get/elements/element` | `report` (action=get/elements/generate) |
 | Create comics (PDF)                           | `nlm comic create`              | `studio_create` (artifact_type=comic) |
 | Create interactive sites (HTML web apps)      | `nlm site create`               | `studio_create` (artifact_type=site)  |
 | Revise slide decks                            | `nlm slides revise`             | `studio_revise`                      |
 | Revise comic pages                            | `nlm comic revise`              | `studio_revise`                      |
-| Download artifacts                            | `nlm download <type>`           | `download_artifact`                  |
+| Download artifacts (incl. audio visualizer MP4) | `nlm download <type>` (`--video` for audio) | `download_artifact`        |
 | Download all artifacts (one or all notebooks) | `nlm download all`              | `download_all_artifacts`             |
 | Web/Drive research                            | `nlm research start`            | `research_start`                     |
-| Share notebook                                | `nlm share public/invite`       | `notebook_share_*`                   |
+| Share notebook & direct artifact links        | `nlm share public/invite [--artifact-id]` | `notebook_share_*`           |
 | Sync Drive sources                            | `nlm source sync`               | `source_sync_drive`                  |
 | Batch operations                              | `nlm batch query/create/delete` | `batch`                              |
 | Cross-notebook query                          | `nlm cross query`               | `cross_notebook_query`               |
@@ -244,65 +235,42 @@ After upgrading, restart your AI tool to reconnect to the updated MCP server:
 - **Cursor:** Restart the application
 - **Gemini CLI:** Restart the CLI session
 
-## Upgrading from Legacy Versions
+<details>
+<summary><strong>Upgrading from Legacy Versions (separate <code>notebooklm-cli</code> / <code>notebooklm-mcp-server</code> packages)</strong></summary>
 
-If you previously installed the **separate** CLI and MCP packages, you need to migrate to the unified package.
+If you previously installed the **separate** CLI and MCP packages, migrate to the unified package:
 
-### Step 1: Check What You Have Installed
+1. **Check what you have installed:**
+   ```bash
+   uv tool list | grep notebooklm
+   ```
+   Legacy packages to remove: `notebooklm-cli` (old CLI-only) and `notebooklm-mcp-server` (old MCP-only).
 
-```bash
-uv tool list | grep notebooklm
-```
+2. **Uninstall legacy packages:**
+   ```bash
+   uv tool uninstall notebooklm-cli
+   uv tool uninstall notebooklm-mcp-server
+   ```
 
-**Legacy packages to remove:**
-| Package | What it was |
-|---------|-------------|
-| `notebooklm-cli` | Old CLI-only package |
-| `notebooklm-mcp-server` | Old MCP-only package |
+3. **Reinstall the unified package** (`--force` fixes any broken symlinks left behind):
+   ```bash
+   uv tool install --force notebooklm-mcp-cli
+   ```
 
-### Step 2: Uninstall Legacy Packages
+4. **Verify installation:**
+   ```bash
+   uv tool list | grep notebooklm
+   ```
+   You should see only `notebooklm-mcp-cli` providing `nlm` and `notebooklm-mcp`.
 
-```bash
-# Remove old CLI package (if installed)
-uv tool uninstall notebooklm-cli
-
-# Remove old MCP package (if installed)
-uv tool uninstall notebooklm-mcp-server
-```
-
-### Step 3: Reinstall the Unified Package
-
-After removing legacy packages, reinstall to fix symlinks:
-
-```bash
-uv tool install --force notebooklm-mcp-cli
-```
-
-> **Why `--force`?** When multiple packages provide the same executable, `uv` can leave broken symlinks after uninstalling. The `--force` flag ensures clean symlinks.
-
-### Step 4: Verify Installation
-
-```bash
-uv tool list | grep notebooklm
-```
-
-You should see only:
-
-```
-notebooklm-mcp-cli v0.2.0
-- nlm
-- notebooklm-mcp
-```
-
-### Step 5: Re-authenticate
-
-Your existing cookies should still work, but if you encounter auth issues:
-
-```bash
-nlm login
-```
+5. **Re-authenticate (if needed):**
+   ```bash
+   nlm login
+   ```
 
 > **Note:** The configured MCP server name is now `gemini-notebook-mcp`. The executable remains `notebooklm-mcp` for compatibility with existing installations.
+
+</details>
 
 ## Getting Started
 
@@ -396,6 +364,20 @@ refresh commands bypass these limits. See [authentication guidance](docs/AUTHENT
 Run browser-based refresh on a timer (cron/launchd). It needs a saved Chrome profile from a prior
 `nlm login`, and does not apply when `NOTEBOOKLM_COOKIES` is set as an
 environment variable (that value overrides saved credentials).
+
+### Protected login storage (recommended on personal computers)
+
+Your saved Google login can be encrypted at rest, with the key stored in your OS keychain (macOS Keychain, Windows Credential Manager, or Linux SecretService) instead of a plain file. On a personal computer, it's worth turning on:
+
+```bash
+nlm auth storage set protected
+```
+
+You can also run `nlm setup` and pick **Credential protection** from the wizard menu.
+
+Protected mode is optional, so nothing changes unless you enable it. Headless servers, cron jobs, Docker, and SSH setups can stay on plain file storage (`--storage file`).
+
+See [how Protected mode works](docs/AUTHENTICATION.md#protected-storage-protected-mode) or [watch this short video](https://www.youtube.com/shorts/7ZmF_lwJh3M) (fun fact: an agent made that video using `gemini-notebook-mcp`).
 
 ### Enterprise Authentication (Gemini Notebook Enterprise)
 
@@ -677,6 +659,7 @@ _(All queries sent from CLI or MCP automatically persist in your Gemini Notebook
 ### Content Generation
 
 - "Create an audio podcast overview of this notebook in deep dive format"
+- "Suggest Immersive Audio shows for this notebook, preview my favorite, then generate a 10-minute episode and download it as a video"
 - "Generate a video explainer with classic visual style"
 - "Make a short vertical video overview of the key idea"
 - "Make a briefing doc from these sources"
@@ -699,7 +682,7 @@ _(All queries sent from CLI or MCP automatically persist in your Gemini Notebook
 ### Sharing & Collaboration
 
 - "Show me the sharing settings for this notebook"
-- "Make this notebook public so anyone with the link can view it"
+- "Make this notebook public and give me the direct link to this Audio Overview"
 - "Disable public access to this notebook"
 - "Invite user@example.com as an editor to this notebook"
 - "Add a viewer to my research notebook"

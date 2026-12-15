@@ -39,6 +39,59 @@ Gemini Notebook has been observed producing Spain Spanish for `es`/`es-ES` and
 Latin-American Spanish for `es-US`/`es-419`. Prompt wording does not reliably
 change the accent.
 
+### Immersive Audio (`audio_format="immersive"`, Beta — Always Guided)
+
+See **[immersive-audio-guide.md](immersive-audio-guide.md)** for the full interactive tuning flow (suggested shows + all 6 native customization levers: Music, Speed, Voice, Format, Hosts, Tone) and 7 ready-to-adapt show recipes.
+
+```python
+# 1. Discover fresh AI-suggested shows grounded in the notebook's sources
+shows = studio_status(notebook_id="<id>", action="immersive_shows", language="en")
+
+# 2. Optional: generate a ~25s MP3 preview clip + lock expanded voice/sound spec
+preview = studio_status(
+    notebook_id="<id>",
+    action="immersive_preview",
+    immersive_show=shows["shows"][0],
+    output_path="preview.mp3",
+    language="en",
+)
+
+# 3a. Create from a suggested show (or preview["show_spec"]) with optional tweaks
+studio_create(
+    notebook_id="<id>",
+    artifact_type="audio",
+    audio_format="immersive",
+    audio_minutes=10,  # 5, 10, 20, 30, or 40
+    immersive_show=preview["show_spec"],
+    focus_prompt="Keep the pace brisk and energetic.",
+    confirm=True,
+)
+
+# 3b. Or create a fully custom Immersive show
+studio_create(
+    notebook_id="<id>",
+    artifact_type="audio",
+    audio_format="immersive",
+    audio_minutes=20,
+    focus_prompt=(
+        "Make this a chaptered documentary for [audience]. Use a clear, observant "
+        "documentary narrator with a second voice for verbatim quotes. Feature subtle "
+        "ambient music throughout the show. Keep the pace measured and unhurried. "
+        "Keep the tone analytical and measured. Cover [3 key chapters]. "
+        "Use ONLY facts and quotes from the uploaded sources."
+    ),
+    confirm=True,
+)
+```
+
+```bash
+# CLI equivalents
+nlm audio shows <id>
+nlm audio shows <id> --preview 1 -o preview.mp3
+nlm audio shows <id> --create 1 --minutes 10 --confirm
+nlm audio create <id> --format immersive --minutes 20 --focus "Make this a crisp news briefing..." --confirm
+```
+
 ### Video (explainer/brief)
 ```
 Explainer for [audience]. Cover [2-3 key topics from sources]. Clear and concise.

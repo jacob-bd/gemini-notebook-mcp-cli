@@ -353,6 +353,8 @@ _COMIC_CREATE_KWARGS = {
     "source_ids": None,
     "audio_format": "deep_dive",
     "audio_length": "default",
+    "audio_minutes": None,
+    "immersive_show": None,
     "video_format": "explainer",
     "visual_style": "auto_select",
     "video_style_prompt": "",

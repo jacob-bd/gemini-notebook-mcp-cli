@@ -10,12 +10,14 @@ def _get_studio_types() -> dict[str, Any]:
     """
     types_info = {
         "audio": {
-            "description": "Audio Overview (podcast-style)",
+            "description": "Audio Overview (podcast-style or Immersive Audio with music & soundscapes)",
             "options": {
-                "audio_format": ["deep_dive", "brief", "critique", "debate"],
+                "audio_format": ["deep_dive", "brief", "critique", "debate", "immersive"],
                 "audio_length": ["short", "default", "long"],
+                "audio_minutes": [5, 10, 20, 30, 40],
+                "immersive_show": "Optional show dict/JSON from studio_status(action='immersive_shows') or action='immersive_preview' (immersive format only)",
                 "language": "BCP-47 code (en, es, fr, de, ja, etc.)",
-                "focus_prompt": "Optional focus topic",
+                "focus_prompt": "Optional focus topic or custom Immersive show prompt (max 5000 chars)",
             },
         },
         "video": {

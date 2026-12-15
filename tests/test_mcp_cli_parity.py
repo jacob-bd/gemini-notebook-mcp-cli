@@ -18,6 +18,8 @@ MAPPING = {
     "alias list": "alias",
     "alias set": "alias",
     "audio create": STUDIO,
+    "audio preview": "studio_status",
+    "audio shows": "studio_status",
     "auth refresh": "refresh_auth",
     "auth storage status": "profile",
     "auth storage set": CLI_ONLY,

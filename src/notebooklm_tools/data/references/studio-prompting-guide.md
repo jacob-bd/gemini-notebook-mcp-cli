@@ -24,6 +24,7 @@ Use when the request is clear enough to infer settings from context.
 - User says: "just do it", "fast", "quick", "don't ask questions"
 
 **NOT fast track — always guided:**
+- **`audio_format=immersive`** (Immersive Audio, Beta) — multi-voice, music/soundscape audio studio with 5–40 min durations and AI-suggested shows; always consult the user before generating and follow **[immersive-audio-guide.md](immersive-audio-guide.md)** (silent recon + fetch live `immersive_shows` → 1-turn tuning questions across suggested vs. custom, duration, format, hosts/voices, music/soundscape, pace, and tone → optional preview → `studio_create(confirm=True)`).
 - **`video_format=cinematic`** — quota-limited (~2/day Pro); requires full creative brief + one-line quota note, even if user says "make a cinematic video" — except inside an approved/delegated interactive-report plan (see Precedence for report elements).
 - **`artifact_type=site`** (Interactive Sites / HTML web apps) — always consult the user before building and follow **[interactive-sites-guide.md](interactive-sites-guide.md)** (silent recon → 3 tailored creative concepts if open-ended → bold art direction + detailed structured spec → `studio_create(confirm=True)`).
 
@@ -44,6 +45,7 @@ Use when quality would suffer without a pause, or the user opts in.
 **Triggers:**
 - Vague request with no inferable goal ("make something cool")
 - High-stakes deliverable (client deck, public infographic, branded report)
+- **Any immersive audio (`audio_format=immersive`) request** — see [immersive-audio-guide.md](immersive-audio-guide.md) (always guided: silent source recon + fetch `immersive_shows` → 1-turn tuning consultation covering duration, show format, hosts/voices, music/soundscape, pace, tone → optional preview → full prompt).
 - **Any cinematic video request** — except inside an approved/delegated interactive-report plan (see Precedence for report elements).
 - **Any interactive site (`site`) request** — see [interactive-sites-guide.md](interactive-sites-guide.md) (always guided: silent source recon → 1-turn creative proposal/confirmation → full structured spec).
 - Empty notebook or no usable sources
@@ -65,8 +67,9 @@ Use when quality would suffer without a pause, or the user opts in.
 
 | Phrase | Mode |
 |--------|------|
-| "just generate it", "fast", "skip questions" | Force fast track (except cinematic & interactive site → still guided unless user already approved full spec) |
+| "just generate it", "fast", "skip questions" | Force fast track (except immersive audio, cinematic & interactive site → still guided unless user already approved full spec) |
 | "help me craft", "show prompt", "walk me through" | Force guided |
+| "immersive audio" / "immersive show" | **Always guided** — silent recon + `immersive_shows` → 1-turn tuning questions across all 6 native options + duration ([immersive-audio-guide.md](immersive-audio-guide.md)). |
 | "cinematic video" | **Always guided** + quota warning — except inside an approved/delegated interactive-report plan (see Precedence for report elements). |
 | "interactive site" / "web app" (`site`) | **Always guided** — silent recon → 1-turn concepts/preferences → full structured spec ([interactive-sites-guide.md](interactive-sites-guide.md)). |
 
@@ -188,6 +191,7 @@ Run mentally; do not present as a questionnaire.
 | Notebook has sources | Add sources first — hard stop |
 | Topic is narrow + many sources | Pass `source_ids` without asking |
 | Non-English content | Set `language` (BCP-47) |
+| Immersive audio (`audio_format=immersive`) | **Always guided** — read [immersive-audio-guide.md](immersive-audio-guide.md); fetch `immersive_shows` → 1-turn tuning questions (suggested vs. custom, 5–40 min, format, hosts/voices, music/soundscape, speed, tone) → optional preview → generate. |
 | Cinematic video | **Always guided** + one-line quota note — except inside an approved/delegated interactive-report plan (see Precedence for report elements). |
 | Interactive site (`site`) | **Always guided** — read [interactive-sites-guide.md](interactive-sites-guide.md); silent recon → 1-turn creative proposal/confirmation → full structured brief. |
 | Repeat/branded work | Consider `chat_configure` — optional, not blocking |
@@ -198,7 +202,7 @@ Run mentally; do not present as a questionnaire.
 
 ## Audio (`artifact_type=audio`)
 
-**Parameters:** `audio_format`, `audio_length`, `focus_prompt`
+**Parameters:** `audio_format` (`deep_dive` | `brief` | `critique` | `debate` | `immersive`), `audio_length` (`short` | `default` | `long` — classic formats only), `audio_minutes` (`5` | `10` | `20` | `30` | `40`, default `5` — `immersive` only), `immersive_show` (`immersive` only), `focus_prompt`
 
 ### Language and accent
 
@@ -211,17 +215,26 @@ change.
 
 ### Format × length decision tree
 
-| Scenario | Format | Length |
-|----------|--------|--------|
-| Quick gist / pre-meeting | `brief` | `short` |
-| Standard learning / commute | `deep_dive` | `default` (~10 min) |
-| Deep unit review | `deep_dive` | `long` (~20 min) |
-| Review your own writing | `critique` | `default` |
-| Tradeoffs / exam defense prep | `debate` | `default` or `long` |
+| Scenario | Format | Length / Minutes | Mode |
+|----------|--------|------------------|------|
+| Quick gist / pre-meeting | `brief` | `short` | Fast track OK |
+| Standard learning / commute | `deep_dive` | `default` (~10 min) | Fast track OK |
+| Deep unit review | `deep_dive` | `long` (~20 min) | Fast track OK |
+| Review your own writing | `critique` | `default` | Fast track OK |
+| Tradeoffs / exam defense prep | `debate` | `default` or `long` | Fast track OK |
+| Studio show with music, soundscapes, custom voices, 5–40 min | `immersive` | `audio_minutes`: `5`/`10`/`20`/`30`/`40` | **Always guided** |
 
-**Fast-track prompt:** audience + 2–3 themes + grounding anchor.
+### Immersive Audio (`audio_format=immersive`, Beta): always guided
 
-**Anti-patterns:** expecting 30+ min from prompt alone; critique/debate without the draft in sources.
+**Full craft, interactive tuning flow & recipes:** **[immersive-audio-guide.md](immersive-audio-guide.md)** — **MUST read before creating an Immersive Audio episode.**
+
+- **Before asking the user:** Inspect notebook themes + call `studio_status(notebook_id, action="immersive_shows")` (`nlm audio shows <nb-id>`) to retrieve fresh AI-suggested shows.
+- **In one tuning turn:** Present the 2 suggested shows + Custom option, and ask concise questions covering the native levers: **duration (`5`/`10`/`20`/`30`/`40` min)**, **show format** (9 formats: concept explainer, straightforward analysis, chaptered documentary, news briefing, expert interview, two-sided debate, trivia/call-in, on-location walkthrough, investigative report), **hosts & voice persona** (5 host setups × 7 voice personas), **music & soundscape** (featured music/ambience vs. no music/dry studio), **speed** (fast/natural/slow), **tone** (6 tones), and **topic/language focus**.
+- **Optional preview:** `studio_status(notebook_id, action="immersive_preview", ...)` (`nlm audio preview`) generates a ~25-second MP3 clip AND returns Google's expanded `show_spec` (`show_description`, `speaker_descriptions`, `sound_direction`) that locks the full episode to the preview's voices & soundscape when passed to `studio_create(..., immersive_show=preview["show_spec"])`.
+
+**Fast-track prompt (classic formats):** audience + 2–3 themes + grounding anchor.
+
+**Anti-patterns:** expecting 30+ min from classic formats (use `immersive` + `audio_minutes=30` or `40` instead); passing `audio_length` with `audio_format=immersive`; reusing a show index across separate `immersive_shows` calls; critique/debate without the draft in sources.
 
 ---
 

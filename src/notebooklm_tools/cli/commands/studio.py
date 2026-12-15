@@ -268,6 +268,33 @@ def studio_rename(
 # ========== Audio ==========
 
 
+def _load_immersive_show_option(
+    show_json: str | None,
+    archetype: str | None,
+) -> dict | None:
+    """Build an immersive_show dict from --show-json (literal or @path) and --archetype."""
+    show: dict | None = None
+    if show_json:
+        raw_text = show_json.strip()
+        if raw_text.startswith("@"):
+            file_path = Path(raw_text[1:]).expanduser()
+            try:
+                raw_text = file_path.read_text(encoding="utf-8")
+            except OSError as e:
+                raise ValidationError(f"Could not read show JSON file '{file_path}': {e}") from e
+        try:
+            parsed = json.loads(raw_text)
+        except json.JSONDecodeError as e:
+            raise ValidationError(f"Invalid --show-json: {e}") from e
+        if not isinstance(parsed, dict):
+            raise ValidationError("--show-json must decode to a JSON object.")
+        show = dict(parsed)
+    if archetype:
+        show = dict(show or {})
+        show["archetype_id"] = archetype.strip()
+    return show
+
+
 @audio_app.command("create")
 def create_audio(
     notebook_id: str = typer.Argument(..., help="Notebook ID"),
@@ -275,13 +302,29 @@ def create_audio(
         "deep_dive",
         "--format",
         "-f",
-        help="Overview format (deep_dive, brief, critique, debate)",
+        help="Overview format (deep_dive, brief, critique, debate, immersive)",
     ),
     length: str = typer.Option(
         "default",
         "--length",
         "-l",
-        help="Length (short, default, long)",
+        help="Length for classic formats (short, default, long)",
+    ),
+    minutes: int | None = typer.Option(
+        None,
+        "--minutes",
+        "-m",
+        help="Target duration in minutes for Immersive Audio (5, 10, 20, 30, 40; default: 5)",
+    ),
+    archetype: str | None = typer.Option(
+        None,
+        "--archetype",
+        help="Optional Immersive show archetype ID (e.g. news_brief, qa_triage_desk, lab_walkthrough)",
+    ),
+    show_json: str | None = typer.Option(
+        None,
+        "--show-json",
+        help="Optional Immersive show spec JSON string or @file.json (from 'nlm audio shows --json' or 'nlm audio preview --json')",
     ),
     language: str = typer.Option(
         "",
@@ -291,7 +334,7 @@ def create_audio(
     focus: str | None = typer.Option(
         None,
         "--focus",
-        help="Optional focus topic",
+        help="Optional focus topic or custom Immersive show prompt (max 5000 chars)",
     ),
     source_ids: str | None = typer.Option(
         None,
@@ -303,9 +346,16 @@ def create_audio(
     json_output: bool = typer.Option(False, "--json", "-j", help="Output as JSON"),
     profile: str | None = typer.Option(None, "--profile", "-p", help="Profile to use"),
 ) -> None:
-    """Create an audio overview (podcast) from notebook sources."""
+    """Create an audio overview (podcast or Immersive Audio) from notebook sources."""
+    try:
+        immersive_show = _load_immersive_show_option(show_json, archetype)
+    except ValidationError as e:
+        handle_error(e, json_output=json_output)
+        return
+
     if not confirm:
-        typer.confirm(f"Create {format} audio overview?", abort=True)
+        detail = f"{format} ({minutes or 5} min)" if format.lower() == "immersive" else format
+        typer.confirm(f"Create {detail} audio overview?", abort=True)
 
     _run_create(
         notebook_id,
@@ -316,9 +366,248 @@ def create_audio(
         source_ids=parse_source_ids(source_ids),
         audio_format=format,
         audio_length=length,
+        audio_minutes=minutes,
+        immersive_show=immersive_show,
         language=language,
         focus_prompt=focus or "",
     )
+
+
+@audio_app.command("shows")
+def list_audio_shows(
+    notebook_id: str = typer.Argument(..., help="Notebook ID"),
+    language: str = typer.Option(
+        "",
+        "--language",
+        help="BCP-47 language code (default: NOTEBOOKLM_HL or en)",
+    ),
+    source_ids: str | None = typer.Option(
+        None,
+        "--source-ids",
+        "-s",
+        help="Comma-separated source IDs",
+    ),
+    create: int | None = typer.Option(
+        None,
+        "--create",
+        help="Immediately create an Immersive Audio overview from the N-th suggested show (1-based)",
+    ),
+    minutes: int | None = typer.Option(
+        None,
+        "--minutes",
+        "-m",
+        help="Target duration in minutes when using --create (5, 10, 20, 30, 40; default: 5)",
+    ),
+    focus: str | None = typer.Option(
+        None,
+        "--focus",
+        help="Optional extra steering instructions layered onto the selected show with --create",
+    ),
+    preview: int | None = typer.Option(
+        None,
+        "--preview",
+        help="Generate a ~25-second MP3 preview clip for the N-th suggested show (1-based)",
+    ),
+    output: str | None = typer.Option(
+        None,
+        "--output",
+        "-o",
+        help="Output .mp3 path when using --preview",
+    ),
+    confirm: bool = typer.Option(False, "--confirm", "-y", help="Skip confirmation for --create"),
+    json_output: bool = typer.Option(False, "--json", "-j", help="Output as JSON"),
+    profile: str | None = typer.Option(None, "--profile", "-p", help="Profile to use"),
+) -> None:
+    """List AI-suggested Immersive Audio shows for a notebook (with optional preview or creation)."""
+    try:
+        notebook_id = get_alias_manager().resolve(notebook_id)
+        resolved_lang = language or get_default_language()
+        parsed_sources = parse_source_ids(source_ids)
+
+        with get_client(profile) as client:
+            result = studio_service.list_immersive_shows(
+                client,
+                notebook_id,
+                source_ids=parsed_sources,
+                language=resolved_lang,
+            )
+
+            shows = result["shows"]
+
+            if preview is not None:
+                if preview < 1 or preview > len(shows):
+                    raise ValidationError(
+                        f"--preview {preview} is out of range (got {len(shows)} suggested show(s))."
+                    )
+                chosen = shows[preview - 1]
+                prev_result = studio_service.create_immersive_preview(
+                    client,
+                    notebook_id,
+                    immersive_show=chosen,
+                    output_path=output,
+                    source_ids=parsed_sources,
+                    language=resolved_lang,
+                    enforce_output_root=False,
+                )
+                if create is None:
+                    if json_output:
+                        print_json({"shows": result, "preview": prev_result})
+                    else:
+                        console.print(
+                            f"[green]✓[/green] Generated preview for [bold]{escape(chosen.get('title') or f'Show #{preview}')}[/bold]"
+                        )
+                        if prev_result.get("duration_seconds") is not None:
+                            console.print(f"  Duration: {prev_result['duration_seconds']}s")
+                        if prev_result.get("output_path"):
+                            console.print(f"  Saved to: {escape(str(prev_result['output_path']))}")
+                    return
+
+            if create is not None:
+                if create < 1 or create > len(shows):
+                    raise ValidationError(
+                        f"--create {create} is out of range (got {len(shows)} suggested show(s))."
+                    )
+                chosen = shows[create - 1]
+                if not confirm:
+                    typer.confirm(
+                        f"Create Immersive Audio ({minutes or 5} min) for '{chosen.get('title') or f'Show #{create}'}'?",
+                        abort=True,
+                    )
+                created = studio_service.create_artifact(
+                    client,
+                    notebook_id,
+                    "audio",
+                    source_ids=parsed_sources,
+                    audio_format="immersive",
+                    audio_minutes=minutes,
+                    immersive_show=chosen,
+                    language=resolved_lang,
+                    focus_prompt=focus or "",
+                )
+                if json_output:
+                    print_json({"selected_show": chosen, "created": created})
+                else:
+                    console.print(
+                        f"[green]✓[/green] Immersive audio generation started for [bold]{escape(chosen.get('title') or f'Show #{create}')}[/bold]"
+                    )
+                    console.print(f"  Artifact ID: {created['artifact_id']}")
+                    console.print(
+                        f"\n[dim]Run 'nlm studio status {notebook_id}' to check progress.[/dim]"
+                    )
+                return
+
+        if json_output:
+            print_json(result)
+            return
+
+        if not shows:
+            console.print(
+                "[yellow]No suggested Immersive Audio shows returned for this notebook.[/yellow]"
+            )
+            return
+
+        console.print(
+            f"[bold]Suggested Immersive Audio shows[/bold] "
+            f"[dim](durations: {', '.join(str(d) for d in result['durations'])} min)[/dim]\n"
+        )
+        for idx, show in enumerate(shows, start=1):
+            arch = (
+                f" [dim][{escape(show['archetype_id'])}][/dim]" if show.get("archetype_id") else ""
+            )
+            console.print(
+                f"[bold cyan]{idx}. {escape(show.get('title') or 'Untitled')}[/bold cyan]{arch}"
+            )
+            if show.get("premise"):
+                console.print(f"   {escape(show['premise'])}")
+            if show.get("speaker_summary"):
+                console.print(f"   [dim]Voices: {escape(show['speaker_summary'])}[/dim]")
+            if show.get("sound_summary"):
+                console.print(f"   [dim]Sound:  {escape(show['sound_summary'])}[/dim]")
+            console.print()
+        console.print(
+            f"[dim]Tip: pass --json to save a show spec, or use 'nlm audio create {notebook_id} --format immersive --minutes 10 --focus \"...\" --confirm' for a custom show.[/dim]"
+        )
+    except (ServiceError, ValidationError, NLMError) as e:
+        handle_error(e, json_output=json_output)
+
+
+@audio_app.command("preview")
+def preview_audio_show(
+    notebook_id: str = typer.Argument(..., help="Notebook ID"),
+    focus: str | None = typer.Option(
+        None,
+        "--focus",
+        help="Show premise / prompt text to preview",
+    ),
+    archetype: str | None = typer.Option(
+        None,
+        "--archetype",
+        help="Optional Immersive show archetype ID (e.g. news_brief)",
+    ),
+    show_json: str | None = typer.Option(
+        None,
+        "--show-json",
+        help="Optional show spec JSON string or @file.json from 'nlm audio shows --json'",
+    ),
+    output: str | None = typer.Option(
+        None,
+        "--output",
+        "-o",
+        help="Optional .mp3 path to save the ~25-second preview clip",
+    ),
+    language: str = typer.Option(
+        "",
+        "--language",
+        help="BCP-47 language code (default: NOTEBOOKLM_HL or en)",
+    ),
+    source_ids: str | None = typer.Option(
+        None,
+        "--source-ids",
+        "-s",
+        help="Comma-separated source IDs",
+    ),
+    json_output: bool = typer.Option(False, "--json", "-j", help="Output as JSON"),
+    profile: str | None = typer.Option(None, "--profile", "-p", help="Profile to use"),
+) -> None:
+    """Generate a ~25-second Immersive Audio MP3 preview clip and expanded production spec."""
+    try:
+        notebook_id = get_alias_manager().resolve(notebook_id)
+        resolved_lang = language or get_default_language()
+        immersive_show = _load_immersive_show_option(show_json, archetype)
+
+        with get_client(profile) as client:
+            result = studio_service.create_immersive_preview(
+                client,
+                notebook_id,
+                premise=focus or "",
+                immersive_show=immersive_show,
+                output_path=output,
+                source_ids=parse_source_ids(source_ids),
+                archetype_id=archetype,
+                language=resolved_lang,
+                enforce_output_root=False,
+            )
+
+        if json_output:
+            print_json(result)
+            return
+
+        console.print("[green]✓[/green] Immersive audio preview generated")
+        if result.get("duration_seconds") is not None:
+            console.print(
+                f"  Duration: {result['duration_seconds']}s ({result['size_bytes']:,} bytes)"
+            )
+        if result.get("output_path"):
+            console.print(f"  Saved to: {escape(str(result['output_path']))}")
+        spec = result.get("show_spec") or {}
+        if spec.get("sound_direction"):
+            console.print(f"  Sound:    {escape(str(spec['sound_direction']))}")
+        if spec.get("speaker_descriptions"):
+            console.print(
+                f"  Speakers: {len(spec['speaker_descriptions'])} voice spec(s) returned (use --json to pass into --show-json)"
+            )
+    except (ServiceError, ValidationError, NLMError) as e:
+        handle_error(e, json_output=json_output)
 
 
 # ========== Report ==========

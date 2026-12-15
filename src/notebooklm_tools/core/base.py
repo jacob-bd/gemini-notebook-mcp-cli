@@ -302,6 +302,9 @@ class BaseClient:
     RPC_SET_ARTIFACT_FIELDS = "rc3d8d"  # Update artifact fields via field mask (same RPC as rename)
     RPC_START_ARTIFACT = "Rytqqe"  # Kick off generation of a (suggested) artifact
     RPC_REVISE_SLIDE_DECK = "KmcKPe"  # Revise existing slide deck with per-slide instructions
+    RPC_STUDIO_FORMATS = "sqTeoe"  # Fetch studio format catalog & account-supported durations
+    RPC_PROMPT_SUGGESTIONS = "otmP3b"  # Generate suggested prompts / Immersive Audio shows
+    RPC_IMMERSIVE_PREVIEW = "lC8lld"  # Generate Immersive Audio preview clip + production spec
 
     # Mind map RPCs
     RPC_GENERATE_MIND_MAP = "yyryJe"  # Generate mind map JSON from sources
@@ -372,6 +375,7 @@ class BaseClient:
     AUDIO_FORMAT_BRIEF = constants.AUDIO_FORMAT_BRIEF
     AUDIO_FORMAT_CRITIQUE = constants.AUDIO_FORMAT_CRITIQUE
     AUDIO_FORMAT_DEBATE = constants.AUDIO_FORMAT_DEBATE
+    AUDIO_FORMAT_IMMERSIVE = constants.AUDIO_FORMAT_IMMERSIVE
     AUDIO_LENGTH_SHORT = constants.AUDIO_LENGTH_SHORT
     AUDIO_LENGTH_DEFAULT = constants.AUDIO_LENGTH_DEFAULT
     AUDIO_LENGTH_LONG = constants.AUDIO_LENGTH_LONG

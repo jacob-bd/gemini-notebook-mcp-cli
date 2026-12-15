@@ -306,6 +306,7 @@ AUDIO_FORMAT_DEEP_DIVE = 1
 AUDIO_FORMAT_BRIEF = 2
 AUDIO_FORMAT_CRITIQUE = 3
 AUDIO_FORMAT_DEBATE = 4
+AUDIO_FORMAT_IMMERSIVE = 6
 
 AUDIO_FORMATS = CodeMapper(
     {
@@ -313,6 +314,7 @@ AUDIO_FORMATS = CodeMapper(
         "brief": AUDIO_FORMAT_BRIEF,
         "critique": AUDIO_FORMAT_CRITIQUE,
         "debate": AUDIO_FORMAT_DEBATE,
+        "immersive": AUDIO_FORMAT_IMMERSIVE,
     }
 )
 
@@ -327,6 +329,11 @@ AUDIO_LENGTHS = CodeMapper(
         "long": AUDIO_LENGTH_LONG,
     }
 )
+
+IMMERSIVE_AUDIO_DURATIONS: tuple[int, ...] = (5, 10, 20, 30, 40)
+DEFAULT_IMMERSIVE_AUDIO_MINUTES = 5
+IMMERSIVE_AUDIO_MAX_PROMPT_LENGTH = 5000
+IMMERSIVE_SHOW_SUGGESTION_KIND = 12
 
 # =============================================================================
 # Video Overview

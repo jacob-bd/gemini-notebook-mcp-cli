@@ -322,6 +322,9 @@ class JsonFormatter(Formatter):
         "mime_type",
         "flashcard_count",
         "duration_seconds",
+        "audio_format",
+        "target_duration_minutes",
+        "archetype_id",
         "source_ids",
     )
 

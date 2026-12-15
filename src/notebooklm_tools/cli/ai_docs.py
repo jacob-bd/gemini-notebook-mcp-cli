@@ -376,8 +376,14 @@ nlm audio create <notebook-id> --confirm --json  # Return artifact ID as JSON
 nlm audio create <notebook-id> --format deep_dive --length default --confirm
 nlm audio create <notebook-id> --format brief --focus "key topic" --confirm
 nlm audio create <notebook-id> --language es-419 --confirm
-# Formats: deep_dive, brief, critique, debate
-# Lengths: short, default, long
+nlm audio shows <notebook-id>                    # List AI-suggested Immersive Audio shows
+nlm audio shows <notebook-id> --preview 1 -o preview.mp3
+nlm audio shows <notebook-id> --create 1 --minutes 10 --confirm
+nlm audio preview <notebook-id> --focus "Show premise..." -o clip.mp3 --json
+nlm audio create <notebook-id> --format immersive --minutes 20 --focus "Make this a chaptered documentary..." --confirm
+# Formats: deep_dive, brief, critique, debate, immersive
+# Lengths (classic): short, default, long
+# Minutes (immersive): 5, 10, 20, 30, 40 (default: 5)
 ```
 
 NotebookLM has been observed using the BCP-47 region subtag to select the

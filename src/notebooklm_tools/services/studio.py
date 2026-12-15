@@ -15,6 +15,7 @@ import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -56,6 +57,10 @@ _COMIC_ROLLOUT_HINT = (
 )
 _SITE_ROLLOUT_HINT = (
     "Interactive sites require an adult (18+) Google account with web site generation enabled."
+)
+_IMMERSIVE_AUDIO_ROLLOUT_HINT = (
+    "Immersive Audio (Beta) is rolled out per Google account; it may not be available "
+    "on this account yet. Check notebook.google.com to verify availability."
 )
 
 # Type-2 report formats the API accepts for classic (text) reports. Interactive
@@ -158,6 +163,44 @@ class ArtifactInfo(TypedDict, total=False):
     element_count: int | None
     flashcard_count: int | None
     duration_seconds: int | None
+    audio_format: str | None
+    target_duration_minutes: int | None
+    archetype_id: str | None
+
+
+class ImmersiveShow(TypedDict, total=False):
+    """An AI-suggested or preview-expanded Immersive Audio show specification."""
+
+    title: str
+    premise: str
+    archetype_id: str | None
+    speaker_summary: str | None
+    sound_summary: str | None
+    preview_spec: list[Any] | None
+    show_description: str | None
+    speaker_descriptions: list[dict[str, str]] | None
+    sound_direction: str | None
+
+
+class ImmersiveShowsResult(TypedDict):
+    """Result of listing AI-suggested Immersive Audio shows for a notebook."""
+
+    notebook_id: str
+    language: str
+    durations: list[int]
+    shows: list[ImmersiveShow]
+    count: int
+
+
+class ImmersivePreviewResult(TypedDict, total=False):
+    """Result of generating a short Immersive Audio preview clip."""
+
+    notebook_id: str
+    output_path: str | None
+    mime_type: str
+    size_bytes: int
+    duration_seconds: float | None
+    show_spec: ImmersiveShow
 
 
 class StatusResult(TypedDict):
@@ -320,6 +363,135 @@ def _validate_result(result: Mapping[str, object] | None, artifact_type: str) ->
     return artifact_id
 
 
+def _coerce_immersive_show(raw: Mapping[str, Any] | str | None) -> dict[str, Any] | None:
+    """Parse and validate an optional ``immersive_show`` dict or JSON string."""
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as e:
+            raise ValidationError(f"Invalid immersive_show JSON: {e}") from None
+        if not isinstance(parsed, Mapping):
+            raise ValidationError("immersive_show must be a JSON object/dictionary.")
+        return dict(parsed)
+    if not isinstance(raw, Mapping):
+        raise ValidationError("immersive_show must be a dictionary or JSON object string.")
+    return dict(raw)
+
+
+def _validate_and_normalize_audio_options(
+    *,
+    audio_format: str,
+    audio_length: str,
+    audio_minutes: int | None,
+    immersive_show: Mapping[str, Any] | str | None,
+    focus_prompt: str,
+) -> dict[str, Any]:
+    """Validate audio options before any API call and return normalized payload args."""
+    format_code = resolve_code(constants.AUDIO_FORMATS, audio_format, "audio format")
+    show = _coerce_immersive_show(immersive_show)
+
+    if format_code != constants.AUDIO_FORMAT_IMMERSIVE:
+        if audio_minutes is not None:
+            raise ValidationError("audio_minutes is only supported when audio_format='immersive'.")
+        if show is not None:
+            raise ValidationError("immersive_show is only supported when audio_format='immersive'.")
+        length_code = resolve_code(constants.AUDIO_LENGTHS, audio_length, "audio length")
+        return {
+            "format_code": format_code,
+            "length_code": length_code,
+            "focus_prompt": focus_prompt,
+            "target_duration_minutes": None,
+            "archetype_id": None,
+            "show_description": None,
+            "speaker_descriptions": None,
+            "sound_direction": None,
+        }
+
+    # Immersive Audio (format 6)
+    if audio_length and audio_length.lower() != "default":
+        valid_mins = ", ".join(str(d) for d in constants.IMMERSIVE_AUDIO_DURATIONS)
+        raise ValidationError(
+            f"audio_length='{audio_length}' is not supported for Immersive Audio. "
+            f"Use audio_minutes ({valid_mins}) instead."
+        )
+
+    if audio_minutes is None:
+        minutes = constants.DEFAULT_IMMERSIVE_AUDIO_MINUTES
+    else:
+        if isinstance(audio_minutes, bool) or not isinstance(audio_minutes, int):
+            raise ValidationError(f"Invalid audio_minutes '{audio_minutes}'. Must be an integer.")
+        if audio_minutes not in constants.IMMERSIVE_AUDIO_DURATIONS:
+            valid_mins = ", ".join(str(d) for d in constants.IMMERSIVE_AUDIO_DURATIONS)
+            raise ValidationError(
+                f"Unknown audio_minutes '{audio_minutes}'. "
+                f"Valid durations for Immersive Audio: {valid_mins} minutes."
+            )
+        minutes = audio_minutes
+
+    archetype_id: str | None = None
+    show_description: str | None = None
+    speaker_descriptions: list[Any] | None = None
+    sound_direction: str | None = None
+    premise = ""
+
+    if show is not None:
+        raw_arch = show.get("archetype_id")
+        if raw_arch is not None and not isinstance(raw_arch, str):
+            raise ValidationError("immersive_show.archetype_id must be a string.")
+        archetype_id = raw_arch.strip() if isinstance(raw_arch, str) and raw_arch.strip() else None
+
+        raw_premise = show.get("premise")
+        if raw_premise is not None and not isinstance(raw_premise, str):
+            raise ValidationError("immersive_show.premise must be a string.")
+        premise = raw_premise.strip() if isinstance(raw_premise, str) else ""
+
+        raw_desc = show.get("show_description")
+        if raw_desc is not None and not isinstance(raw_desc, str):
+            raise ValidationError("immersive_show.show_description must be a string.")
+        show_description = (
+            raw_desc.strip() if isinstance(raw_desc, str) and raw_desc.strip() else None
+        )
+
+        raw_speakers = show.get("speaker_descriptions")
+        if raw_speakers is not None and not isinstance(raw_speakers, list):
+            raise ValidationError("immersive_show.speaker_descriptions must be a list.")
+        speaker_descriptions = raw_speakers
+
+        raw_sound = show.get("sound_direction")
+        if raw_sound is not None and not isinstance(raw_sound, str):
+            raise ValidationError("immersive_show.sound_direction must be a string.")
+        sound_direction = (
+            raw_sound.strip() if isinstance(raw_sound, str) and raw_sound.strip() else None
+        )
+
+    clean_focus = focus_prompt.strip()
+    if premise and clean_focus:
+        effective_focus = (
+            clean_focus if clean_focus.startswith(premise) else f"{premise}\n\n{clean_focus}"
+        )
+    else:
+        effective_focus = clean_focus or premise
+
+    if len(effective_focus) > constants.IMMERSIVE_AUDIO_MAX_PROMPT_LENGTH:
+        raise ValidationError(
+            f"Immersive audio prompt must be at most {constants.IMMERSIVE_AUDIO_MAX_PROMPT_LENGTH} "
+            f"characters (got {len(effective_focus)})."
+        )
+
+    return {
+        "format_code": format_code,
+        "length_code": None,
+        "focus_prompt": effective_focus,
+        "target_duration_minutes": minutes,
+        "archetype_id": archetype_id,
+        "show_description": show_description,
+        "speaker_descriptions": speaker_descriptions,
+        "sound_direction": sound_direction,
+    }
+
+
 def _validate_comic_options(
     *,
     comic_style: str,
@@ -394,6 +566,8 @@ def create_artifact(
     # Audio
     audio_format: str = "deep_dive",
     audio_length: str = "default",
+    audio_minutes: int | None = None,
+    immersive_show: Mapping[str, Any] | str | None = None,
     # Video
     video_format: str = "explainer",
     visual_style: str = "auto_select",
@@ -446,6 +620,16 @@ def create_artifact(
 
     if artifact_type == "report":
         _validate_report_options(report_format, report_template)
+
+    audio_options: dict[str, Any] | None = None
+    if artifact_type == "audio":
+        audio_options = _validate_and_normalize_audio_options(
+            audio_format=audio_format,
+            audio_length=audio_length,
+            audio_minutes=audio_minutes,
+            immersive_show=immersive_show,
+            focus_prompt=focus_prompt,
+        )
 
     if artifact_type == "comic":
         _validate_comic_options(
@@ -509,6 +693,7 @@ def create_artifact(
             resolved_ids,
             audio_format=audio_format,
             audio_length=audio_length,
+            audio_options=audio_options,
             video_format=video_format,
             visual_style=visual_style,
             video_style_prompt=video_style_prompt,
@@ -566,6 +751,8 @@ def create_artifact(
             hint = _COMIC_ROLLOUT_HINT
         elif artifact_type == "site":
             hint = _SITE_ROLLOUT_HINT
+        elif artifact_type == "audio" and audio_format.lower() == "immersive":
+            hint = _IMMERSIVE_AUDIO_ROLLOUT_HINT
         raise ServiceError(
             f"Failed to create {artifact_type}: {formatted_error}",
             user_message=f"Could not create {artifact_type.replace('_', ' ')} — {formatted_error}.",
@@ -592,15 +779,34 @@ def _dispatch_create(
     """Dispatch to the appropriate client method based on artifact_type."""
 
     if artifact_type == "audio":
-        format_code = resolve_code(constants.AUDIO_FORMATS, kwargs["audio_format"], "audio format")
-        length_code = resolve_code(constants.AUDIO_LENGTHS, kwargs["audio_length"], "audio length")
+        audio_opts = kwargs.get("audio_options") or _validate_and_normalize_audio_options(
+            audio_format=kwargs["audio_format"],
+            audio_length=kwargs["audio_length"],
+            audio_minutes=kwargs.get("audio_minutes"),
+            immersive_show=kwargs.get("immersive_show"),
+            focus_prompt=kwargs["focus_prompt"],
+        )
+        if audio_opts["format_code"] == constants.AUDIO_FORMAT_IMMERSIVE:
+            return client.create_audio_overview(
+                notebook_id,
+                source_ids=source_ids,
+                format_code=audio_opts["format_code"],
+                length_code=None,
+                language=kwargs["language"],
+                focus_prompt=audio_opts["focus_prompt"],
+                target_duration_minutes=audio_opts["target_duration_minutes"],
+                archetype_id=audio_opts["archetype_id"],
+                show_description=audio_opts["show_description"],
+                speaker_descriptions=audio_opts["speaker_descriptions"],
+                sound_direction=audio_opts["sound_direction"],
+            )
         return client.create_audio_overview(
             notebook_id,
             source_ids=source_ids,
-            format_code=format_code,
-            length_code=length_code,
+            format_code=audio_opts["format_code"],
+            length_code=audio_opts["length_code"],
             language=kwargs["language"],
-            focus_prompt=kwargs["focus_prompt"],
+            focus_prompt=audio_opts["focus_prompt"],
         )
 
     elif artifact_type == "video":
@@ -1063,6 +1269,18 @@ def get_studio_status(
             if isinstance(raw_artifact.get("duration_seconds"), int)
             or raw_artifact.get("duration_seconds") is None
             else None,
+            "audio_format": raw_artifact.get("audio_format")
+            if isinstance(raw_artifact.get("audio_format"), str)
+            or raw_artifact.get("audio_format") is None
+            else None,
+            "target_duration_minutes": raw_artifact.get("target_duration_minutes")
+            if isinstance(raw_artifact.get("target_duration_minutes"), int)
+            and not isinstance(raw_artifact.get("target_duration_minutes"), bool)
+            else None,
+            "archetype_id": raw_artifact.get("archetype_id")
+            if isinstance(raw_artifact.get("archetype_id"), str)
+            or raw_artifact.get("archetype_id") is None
+            else None,
             "source_ids": [
                 sid for sid in (raw_artifact.get("source_ids") or []) if isinstance(sid, str)
             ],
@@ -1463,6 +1681,220 @@ def _send_revision(
         original_artifact_id=artifact_id,
         status=result.get("status", "in_progress"),
         message=f"{noun.capitalize()} revision started. A new artifact will be created.",
+    )
+
+
+# ---------- Immersive Audio Discovery & Preview ----------
+
+
+def get_audio_formats(client: NotebookLMClient) -> dict[str, Any]:
+    """Return account-supported audio formats and Immersive durations from the server catalog."""
+    try:
+        return client.get_studio_formats()
+    except (ValidationError, ServiceError):
+        raise
+    except RPCDriftError as e:
+        raise ServiceError(message=str(e), user_message=str(e)) from e
+    except Exception as e:
+        raise ServiceError(
+            f"Failed to fetch studio formats: {e}",
+            user_message="Could not retrieve available audio formats.",
+        ) from e
+
+
+def list_immersive_shows(
+    client: NotebookLMClient,
+    notebook_id: str,
+    *,
+    source_ids: list[str] | None = None,
+    language: str = "en",
+) -> ImmersiveShowsResult:
+    """List AI-suggested Immersive Audio shows for a notebook.
+
+    Each call returns fresh suggestions grounded in the notebook's sources. Pass
+    any returned show dict directly to ``create_artifact(..., audio_format="immersive",
+    immersive_show=show)`` so creation does not depend on an unstable index.
+    """
+    resolved_ids = _resolve_source_ids(client, notebook_id, source_ids)
+    effective_language = (language or "en").strip() or "en"
+
+    try:
+        raw_shows = client.suggest_immersive_shows(
+            notebook_id,
+            source_ids=resolved_ids,
+            language=effective_language,
+        )
+    except (ValidationError, ServiceError):
+        raise
+    except ResourceExhaustedError as e:
+        raise ServiceError(
+            f"Rate limited fetching immersive shows: {e}",
+            user_message=f"Rate limited — {e}. Wait a moment and try again.",
+        ) from e
+    except RPCError as e:
+        raise ServiceError(
+            f"Failed to fetch immersive shows: {e}",
+            user_message=f"Could not fetch suggested immersive shows — {e}.",
+            hint=_IMMERSIVE_AUDIO_ROLLOUT_HINT,
+        ) from e
+    except RPCDriftError as e:
+        raise ServiceError(message=str(e), user_message=str(e)) from e
+    except Exception as e:
+        raise ServiceError(
+            f"Failed to fetch immersive shows: {e}",
+            user_message="Could not fetch suggested immersive shows.",
+            hint=_IMMERSIVE_AUDIO_ROLLOUT_HINT,
+        ) from e
+
+    shows: list[ImmersiveShow] = []
+    for item in raw_shows:
+        show: ImmersiveShow = {
+            "title": str(item.get("title") or ""),
+            "premise": str(item.get("premise") or ""),
+        }
+        if item.get("archetype_id"):
+            show["archetype_id"] = str(item["archetype_id"])
+        if item.get("speaker_summary"):
+            show["speaker_summary"] = str(item["speaker_summary"])
+        if item.get("sound_summary"):
+            show["sound_summary"] = str(item["sound_summary"])
+        if item.get("preview_spec") is not None:
+            show["preview_spec"] = item["preview_spec"]
+        shows.append(show)
+
+    return ImmersiveShowsResult(
+        notebook_id=notebook_id,
+        language=effective_language,
+        durations=list(constants.IMMERSIVE_AUDIO_DURATIONS),
+        shows=shows,
+        count=len(shows),
+    )
+
+
+def create_immersive_preview(
+    client: NotebookLMClient,
+    notebook_id: str,
+    *,
+    premise: str = "",
+    immersive_show: Mapping[str, Any] | str | None = None,
+    output_path: str | None = None,
+    source_ids: list[str] | None = None,
+    archetype_id: str | None = None,
+    language: str = "en",
+    enforce_output_root: bool = False,
+) -> ImmersivePreviewResult:
+    """Generate a ~25-second MP3 preview clip and expanded production spec.
+
+    Optionally writes the MP3 clip to ``output_path``. The returned ``show_spec``
+    contains the server-expanded ``show_description``, ``speaker_descriptions``,
+    and ``sound_direction`` — pass it directly into ``create_artifact(...,
+    audio_format="immersive", immersive_show=preview["show_spec"])`` so the full
+    episode matches the preview's voices and soundscape.
+    """
+    show = _coerce_immersive_show(immersive_show)
+    effective_premise = premise.strip()
+    effective_archetype = archetype_id.strip() if isinstance(archetype_id, str) else ""
+    preview_spec: list[Any] | None = None
+    show_title = ""
+
+    if show is not None:
+        if not effective_premise and isinstance(show.get("premise"), str):
+            effective_premise = show["premise"].strip()
+        if not effective_archetype and isinstance(show.get("archetype_id"), str):
+            effective_archetype = show["archetype_id"].strip()
+        if isinstance(show.get("preview_spec"), list):
+            preview_spec = show["preview_spec"]
+        elif show.get("speaker_summary") or show.get("sound_summary"):
+            preview_spec = [
+                None,
+                show.get("speaker_summary") or None,
+                show.get("sound_summary") or None,
+            ]
+        if isinstance(show.get("title"), str):
+            show_title = show["title"].strip()
+
+    if not effective_premise:
+        raise ValidationError(
+            "A premise (via focus_prompt / premise or immersive_show.premise) is required "
+            "to generate an immersive audio preview."
+        )
+
+    validated_path: str | None = None
+    if output_path:
+        from .downloads import validate_output_path
+
+        validated_path = validate_output_path(output_path, enforce_root=enforce_output_root)
+
+    resolved_ids = _resolve_source_ids(client, notebook_id, source_ids)
+    effective_language = (language or "en").strip() or "en"
+
+    try:
+        raw = client.generate_immersive_preview(
+            notebook_id,
+            effective_premise,
+            source_ids=resolved_ids,
+            archetype_id=effective_archetype or None,
+            language=effective_language,
+            preview_spec=preview_spec,
+        )
+    except (ValidationError, ServiceError):
+        raise
+    except ResourceExhaustedError as e:
+        raise ServiceError(
+            f"Rate limited generating immersive preview: {e}",
+            user_message=f"Rate limited — {e}. Wait a moment and try again.",
+        ) from e
+    except RPCError as e:
+        raise ServiceError(
+            f"Failed to generate immersive preview: {e}",
+            user_message=f"Could not generate immersive audio preview — {e}.",
+            hint=_IMMERSIVE_AUDIO_ROLLOUT_HINT,
+        ) from e
+    except RPCDriftError as e:
+        raise ServiceError(message=str(e), user_message=str(e)) from e
+    except Exception as e:
+        raise ServiceError(
+            f"Failed to generate immersive preview: {e}",
+            user_message="Could not generate immersive audio preview.",
+            hint=_IMMERSIVE_AUDIO_ROLLOUT_HINT,
+        ) from e
+
+    audio_bytes: bytes = raw["audio_bytes"]
+    written_path: str | None = None
+    if validated_path is not None:
+        dest = Path(validated_path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_name(f".{dest.name}.{uuid4().hex[:8]}.tmp")
+        try:
+            tmp.write_bytes(audio_bytes)
+            tmp.replace(dest)
+        except Exception as e:
+            tmp.unlink(missing_ok=True)
+            raise ServiceError(
+                f"Failed to write preview audio to {dest}: {e}",
+                user_message=f"Could not save preview audio to '{dest}'.",
+            ) from e
+        written_path = str(dest)
+
+    show_spec: ImmersiveShow = {"premise": effective_premise}
+    if show_title:
+        show_spec["title"] = show_title
+    if effective_archetype:
+        show_spec["archetype_id"] = effective_archetype
+    if raw.get("show_description"):
+        show_spec["show_description"] = raw["show_description"]
+    if raw.get("speaker_descriptions"):
+        show_spec["speaker_descriptions"] = raw["speaker_descriptions"]
+    if raw.get("sound_direction"):
+        show_spec["sound_direction"] = raw["sound_direction"]
+
+    return ImmersivePreviewResult(
+        notebook_id=notebook_id,
+        output_path=written_path,
+        mime_type=raw.get("mime_type") or "audio/mpeg",
+        size_bytes=len(audio_bytes),
+        duration_seconds=raw.get("duration_seconds"),
+        show_spec=show_spec,
     )
 
 

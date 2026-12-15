@@ -839,6 +839,9 @@ class TestComicStatusAndExtraction:
             "report_elements": None,
             "flashcard_count": None,
             "duration_seconds": None,
+            "audio_format": None,
+            "target_duration_minutes": None,
+            "archetype_id": None,
         }
         assert by_id["c-good"]["type"] == "comic"
         assert any("Could not parse studio artifact" in r.getMessage() for r in caplog.records)

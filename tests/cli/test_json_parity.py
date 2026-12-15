@@ -174,7 +174,7 @@ def test_shared_studio_create_json_is_machine_parseable(runner, mock_client):
     ):
         result = runner.invoke(
             studio.audio_app,
-            ["nb-1", "--confirm", "--json"],
+            ["create", "nb-1", "--confirm", "--json"],
         )
 
     assert result.exit_code == 0, result.output

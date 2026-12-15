@@ -117,15 +117,33 @@ def create_notebook_verb(
 def create_audio_verb(
     notebook: str = typer.Argument(..., help="Notebook ID or alias"),
     format_opt: str | None = typer.Option(
-        None, "--format", "-f", help="Audio format (deep_dive/brief/critique/debate)"
+        None, "--format", "-f", help="Audio format (deep_dive/brief/critique/debate/immersive)"
     ),
     length: str | None = typer.Option(
-        None, "--length", "-l", help="Audio length (short/default/long)"
+        None, "--length", "-l", help="Audio length for classic formats (short/default/long)"
+    ),
+    minutes: int | None = typer.Option(
+        None,
+        "--minutes",
+        "-m",
+        help="Target duration in minutes for Immersive Audio (5, 10, 20, 30, 40; default: 5)",
+    ),
+    archetype: str | None = typer.Option(
+        None,
+        "--archetype",
+        help="Optional Immersive show archetype ID (e.g. news_brief, qa_triage_desk)",
+    ),
+    show_json: str | None = typer.Option(
+        None,
+        "--show-json",
+        help="Optional Immersive show spec JSON string or @file.json",
     ),
     language: str | None = typer.Option(
         None, "--language", help="BCP-47 language code (en, es, fr, de, ja)"
     ),
-    focus: str | None = typer.Option(None, "--focus", help="Optional focus topic"),
+    focus: str | None = typer.Option(
+        None, "--focus", help="Optional focus topic or custom Immersive show prompt"
+    ),
     source_ids: str | None = typer.Option(
         None, "--source-ids", "-s", help="Comma-separated source IDs"
     ),
@@ -138,6 +156,9 @@ def create_audio_verb(
         notebook_id=notebook,
         format=format_opt or "deep_dive",
         length=length or "default",
+        minutes=minutes,
+        archetype=archetype,
+        show_json=show_json,
         language=language or "",
         focus=focus,
         source_ids=source_ids,

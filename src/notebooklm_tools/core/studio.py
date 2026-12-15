@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """StudioMixin for NotebookLM client - studio content creation and status."""
 
+import base64
 import contextlib
 import html
 from typing import Any, Protocol, cast
@@ -246,9 +247,15 @@ class StudioMixin(BaseClient):
         notebook_id: str,
         source_ids: list[str] | None = None,
         format_code: int = 1,  # AUDIO_FORMAT_DEEP_DIVE
-        length_code: int = 2,  # AUDIO_LENGTH_DEFAULT
+        length_code: int | None = 2,  # AUDIO_LENGTH_DEFAULT (None for Immersive)
         language: str = "en",
         focus_prompt: str = "",
+        *,
+        target_duration_minutes: int | None = None,
+        archetype_id: str | None = None,
+        show_description: str | None = None,
+        speaker_descriptions: list[Any] | None = None,
+        sound_direction: str | None = None,
     ) -> dict[str, Any] | None:
         """Create an Audio Overview (podcast) for a notebook."""
         # Default to all sources if not specified
@@ -266,10 +273,75 @@ class StudioMixin(BaseClient):
         # Build source IDs in the simpler format: [[id1], [id2], ...]
         sources_simple = [[sid] for sid in source_ids]
 
-        audio_options = [
-            None,
-            [focus_prompt, length_code, None, sources_simple, language, None, format_code],
-        ]
+        is_immersive = format_code == self.AUDIO_FORMAT_IMMERSIVE
+        if is_immersive:
+            clean_archetype = archetype_id.strip() if isinstance(archetype_id, str) else ""
+            clean_show_desc = show_description.strip() if isinstance(show_description, str) else ""
+            clean_sound = sound_direction.strip() if isinstance(sound_direction, str) else ""
+            clean_speakers: list[list[str | None]] = []
+            for entry in speaker_descriptions or []:
+                if isinstance(entry, dict):
+                    name = (
+                        (entry.get("name") or "").strip()
+                        if isinstance(entry.get("name"), str)
+                        else ""
+                    )
+                    desc = (
+                        (entry.get("description") or "").strip()
+                        if isinstance(entry.get("description"), str)
+                        else ""
+                    )
+                elif isinstance(entry, (list, tuple)) and len(entry) >= 2:
+                    name = entry[0].strip() if isinstance(entry[0], str) else ""
+                    desc = entry[1].strip() if isinstance(entry[1], str) else ""
+                else:
+                    continue
+                if desc:
+                    clean_speakers.append([name or None, desc])
+
+            minutes = (
+                target_duration_minutes
+                if target_duration_minutes is not None
+                else constants.DEFAULT_IMMERSIVE_AUDIO_MINUTES
+            )
+            inner: list[Any] = [
+                focus_prompt or None,  # [0] episode_focus
+                None,  # [1] episode_length (null for Immersive)
+                None,  # [2]
+                sources_simple,  # [3] sources
+                language,  # [4] language_code
+                None,  # [5]
+                format_code,  # [6] show_format = 6 (Immersive)
+                clean_archetype or None,  # [7] archetype_id
+                minutes,  # [8] target_duration_minutes
+            ]
+            if clean_show_desc or clean_speakers or clean_sound:
+                inner.extend(
+                    [
+                        clean_show_desc or None,  # [9] show_description
+                        clean_speakers or None,  # [10] speaker_descriptions
+                        clean_sound or None,  # [11] sound_direction
+                    ]
+                )
+                while len(inner) > 9 and inner[-1] is None:
+                    inner.pop()
+            audio_options = [None, inner]
+        else:
+            effective_length = (
+                length_code if length_code is not None else constants.AUDIO_LENGTH_DEFAULT
+            )
+            audio_options = [
+                None,
+                [
+                    focus_prompt,
+                    effective_length,
+                    None,
+                    sources_simple,
+                    language,
+                    None,
+                    format_code,
+                ],
+            ]
 
         params = [
             [2],
@@ -287,17 +359,257 @@ class StudioMixin(BaseClient):
                 else None
             )
 
-            return {
+            created: dict[str, Any] = {
                 "artifact_id": artifact_id,
                 "notebook_id": notebook_id,
                 "type": "audio",
                 "status": self._normalize_studio_status(artifact_data),
                 "format": constants.AUDIO_FORMATS.get_name(format_code),
-                "length": constants.AUDIO_LENGTHS.get_name(length_code),
+                "length": (
+                    None
+                    if is_immersive
+                    else constants.AUDIO_LENGTHS.get_name(
+                        length_code if length_code is not None else constants.AUDIO_LENGTH_DEFAULT
+                    )
+                ),
                 "language": language,
             }
+            if is_immersive:
+                created["target_duration_minutes"] = (
+                    target_duration_minutes
+                    if target_duration_minutes is not None
+                    else constants.DEFAULT_IMMERSIVE_AUDIO_MINUTES
+                )
+                if clean_archetype:
+                    created["archetype_id"] = clean_archetype
+            return created
 
         return None
+
+    def get_studio_formats(self) -> dict[str, Any]:
+        """Fetch account-supported studio formats and Immersive durations (``sqTeoe``)."""
+        config = [
+            2,
+            None,
+            None,
+            [1] + [None] * 9 + [[1]],
+            [[1, 25, 4, 8, 10, 14, 2, 3, 6]],
+        ]
+        result = self._call_rpc(self.RPC_STUDIO_FORMATS, [config, None, 1], "/")
+
+        audio_formats: list[dict[str, Any]] = []
+        immersive_available = False
+        immersive_durations: list[int] = []
+
+        raw_audio = None
+        if isinstance(result, list) and result and isinstance(result[0], list):
+            first = result[0]
+            if first and isinstance(first[0], list):
+                raw_audio = first[0]
+
+        if isinstance(raw_audio, list):
+            for entry in raw_audio:
+                if not isinstance(entry, list) or not entry or not isinstance(entry[0], int):
+                    continue
+                code = entry[0]
+                title = entry[1] if len(entry) > 1 and isinstance(entry[1], str) else ""
+                description = entry[2] if len(entry) > 2 and isinstance(entry[2], str) else ""
+                raw_durs = entry[3] if len(entry) > 3 and isinstance(entry[3], list) else []
+                durations = [d for d in raw_durs if isinstance(d, int) and not isinstance(d, bool)]
+                item: dict[str, Any] = {
+                    "code": code,
+                    "name": constants.AUDIO_FORMATS.get_name(code),
+                    "title": title,
+                    "description": description,
+                }
+                if durations:
+                    item["durations"] = durations
+                audio_formats.append(item)
+                if code == self.AUDIO_FORMAT_IMMERSIVE:
+                    immersive_available = True
+                    immersive_durations = durations
+
+        return {
+            "audio_formats": audio_formats,
+            "immersive_available": immersive_available,
+            "immersive_durations": immersive_durations,
+        }
+
+    def suggest_immersive_shows(
+        self,
+        notebook_id: str,
+        source_ids: list[str] | None = None,
+        language: str = "en",
+    ) -> list[dict[str, Any]]:
+        """Fetch AI-suggested Immersive Audio shows for a notebook (``otmP3b``).
+
+        Each call generates fresh, non-deterministic suggestions tailored to the
+        notebook's sources. Each returned show includes ``title``, ``premise``,
+        ``archetype_id``, ``speaker_summary``, ``sound_summary``, and ``preview_spec``.
+        """
+        if source_ids is None:
+            source_ids = self._get_all_source_ids(notebook_id)
+
+        if not source_ids:
+            raise ValueError(
+                f"No sources found in notebook {notebook_id}. Add sources before requesting show suggestions."
+            )
+
+        sources_simple = [[sid] for sid in source_ids]
+        config = [2, None, [1], [1] + [None] * 9 + [[1, 3]]]
+        params = [
+            config,
+            notebook_id,
+            sources_simple,
+            constants.IMMERSIVE_SHOW_SUGGESTION_KIND,
+            None,
+            None,
+            language,
+        ]
+        result = self._call_rpc(self.RPC_PROMPT_SUGGESTIONS, params, f"/notebook/{notebook_id}")
+
+        shows: list[dict[str, Any]] = []
+        raw_shows = (
+            result[0] if isinstance(result, list) and result and isinstance(result[0], list) else []
+        )
+        for entry in raw_shows:
+            if not isinstance(entry, list) or len(entry) < 2:
+                continue
+            title = entry[0] if isinstance(entry[0], str) else ""
+            premise = entry[1] if isinstance(entry[1], str) else ""
+            if not title and not premise:
+                continue
+
+            archetype_id = None
+            speaker_summary = None
+            sound_summary = None
+            preview_spec = None
+            meta = entry[3] if len(entry) > 3 and isinstance(entry[3], list) else None
+            if meta:
+                if len(meta) > 0 and isinstance(meta[0], str) and meta[0].strip():
+                    archetype_id = meta[0].strip()
+                spec = meta[1] if len(meta) > 1 and isinstance(meta[1], list) else None
+                if spec:
+                    preview_spec = spec
+                    if len(spec) > 1 and isinstance(spec[1], str) and spec[1].strip():
+                        speaker_summary = spec[1].strip()
+                    if len(spec) > 2 and isinstance(spec[2], str) and spec[2].strip():
+                        sound_summary = spec[2].strip()
+
+            shows.append(
+                {
+                    "title": title,
+                    "premise": premise,
+                    "archetype_id": archetype_id,
+                    "speaker_summary": speaker_summary,
+                    "sound_summary": sound_summary,
+                    "preview_spec": preview_spec,
+                }
+            )
+
+        return shows
+
+    def generate_immersive_preview(
+        self,
+        notebook_id: str,
+        premise: str,
+        *,
+        source_ids: list[str] | None = None,
+        archetype_id: str | None = None,
+        language: str = "en",
+        preview_spec: list[Any] | None = None,
+    ) -> dict[str, Any]:
+        """Generate a ~25-second MP3 preview clip and production spec (``lC8lld``)."""
+        if source_ids is None:
+            source_ids = self._get_all_source_ids(notebook_id)
+
+        if not source_ids:
+            raise ValueError(
+                f"No sources found in notebook {notebook_id}. Add sources before generating a preview."
+            )
+
+        sources_simple = [[sid] for sid in source_ids]
+        config = [2, None, [1], [1] + [None] * 9 + [[1, 3]]]
+        params: list[Any] = [
+            config,
+            notebook_id,
+            sources_simple,
+            premise,
+            archetype_id.strip()
+            if isinstance(archetype_id, str) and archetype_id.strip()
+            else None,
+            language,
+        ]
+        if preview_spec is not None:
+            params.append(preview_spec)
+
+        result = self._call_rpc(self.RPC_IMMERSIVE_PREVIEW, params, f"/notebook/{notebook_id}")
+
+        if (
+            not isinstance(result, list)
+            or not result
+            or not isinstance(result[0], str)
+            or not result[0]
+        ):
+            raise ValueError("Immersive audio preview returned empty audio data.")
+
+        try:
+            audio_bytes = base64.b64decode(result[0], validate=False)
+        except Exception as e:
+            raise ValueError(f"Could not decode immersive preview audio: {e}") from e
+
+        if not audio_bytes:
+            raise ValueError("Immersive audio preview returned empty audio data.")
+
+        mime_type = (
+            result[1]
+            if len(result) > 1 and isinstance(result[1], str) and result[1]
+            else "audio/mpeg"
+        )
+        duration_seconds: float | None = None
+        if len(result) > 2 and isinstance(result[2], list) and result[2]:
+            secs = result[2][0] if isinstance(result[2][0], (int, float)) else 0
+            nanos = (
+                result[2][1] if len(result[2]) > 1 and isinstance(result[2][1], (int, float)) else 0
+            )
+            duration_seconds = round(float(secs) + float(nanos) / 1e9, 2)
+
+        show_description = (
+            result[3].strip()
+            if len(result) > 3 and isinstance(result[3], str) and result[3].strip()
+            else None
+        )
+        speaker_descriptions: list[dict[str, str]] | None = None
+        if len(result) > 4 and isinstance(result[4], list):
+            parsed_speakers: list[dict[str, str]] = []
+            for item in result[4]:
+                if (
+                    isinstance(item, list)
+                    and len(item) >= 2
+                    and isinstance(item[1], str)
+                    and item[1].strip()
+                ):
+                    sp: dict[str, str] = {"description": item[1].strip()}
+                    if isinstance(item[0], str) and item[0].strip():
+                        sp["name"] = item[0].strip()
+                    parsed_speakers.append(sp)
+            if parsed_speakers:
+                speaker_descriptions = parsed_speakers
+
+        sound_direction = (
+            result[5].strip()
+            if len(result) > 5 and isinstance(result[5], str) and result[5].strip()
+            else None
+        )
+
+        return {
+            "audio_bytes": audio_bytes,
+            "mime_type": mime_type,
+            "duration_seconds": duration_seconds,
+            "show_description": show_description,
+            "speaker_descriptions": speaker_descriptions,
+            "sound_direction": sound_direction,
+        }
 
     def create_video_overview(
         self,
@@ -592,15 +904,32 @@ class StudioMixin(BaseClient):
         # - Quiz/Flashcards: artifact_data[9][1][1]
         custom_instructions = None
         visual_style_prompt = None
+        audio_format = None
+        target_duration_minutes = None
+        archetype_id = None
         source_ids = self._extract_artifact_source_ids(artifact_data, type_code)
 
         if type_code == self.STUDIO_TYPE_AUDIO and len(artifact_data) > 6:
             options_data = artifact_data[6]
             if isinstance(options_data, list) and len(options_data) > 1:
                 inner = options_data[1]
-                if isinstance(inner, list) and len(inner) > 0:  # noqa: SIM102
+                if isinstance(inner, list) and len(inner) > 0:
                     if isinstance(inner[0], str) and inner[0]:
                         custom_instructions = inner[0]
+                    if (
+                        len(inner) > 6
+                        and isinstance(inner[6], int)
+                        and not isinstance(inner[6], bool)
+                    ):
+                        audio_format = constants.AUDIO_FORMATS.get_name(inner[6])
+                    if len(inner) > 7 and isinstance(inner[7], str) and inner[7].strip():
+                        archetype_id = inner[7].strip()
+                    if (
+                        len(inner) > 8
+                        and isinstance(inner[8], int)
+                        and not isinstance(inner[8], bool)
+                    ):
+                        target_duration_minutes = inner[8]
 
         elif type_code == self.STUDIO_TYPE_VIDEO and len(artifact_data) > 8:
             options_data = artifact_data[8]
@@ -677,6 +1006,9 @@ class StudioMixin(BaseClient):
             "report_elements": report_elements,
             "flashcard_count": flashcard_count,
             "duration_seconds": duration_seconds,
+            "audio_format": audio_format,
+            "target_duration_minutes": target_duration_minutes,
+            "archetype_id": archetype_id,
         }
 
     @staticmethod
@@ -736,6 +1068,9 @@ class StudioMixin(BaseClient):
             "report_elements": None,
             "flashcard_count": None,
             "duration_seconds": None,
+            "audio_format": None,
+            "target_duration_minutes": None,
+            "archetype_id": None,
         }
 
     def poll_studio_status(self, notebook_id: str) -> list[dict[str, Any]]:

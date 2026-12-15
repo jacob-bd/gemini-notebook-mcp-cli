@@ -124,7 +124,11 @@ def studio_create(
         confirm: Must be True after user approval
 
         Type-specific options:
-        - audio: audio_format (deep_dive|brief|critique|debate|immersive), audio_length (short|default|long; classic formats only), audio_minutes (5|10|20|30|40, default 5; immersive only), immersive_show (optional show dict/JSON from studio_status(action="immersive_shows") or action="immersive_preview"; immersive only)
+        - audio: audio_format (deep_dive|brief|critique|debate|immersive), audio_length (short|default|long; classic formats only), audio_minutes (5|10|20|30|40, default 5; immersive only), immersive_show (optional show dict/JSON from studio_status(action="immersive_shows") or action="immersive_preview"; immersive only).
+          For audio_format="immersive", ALWAYS guide the user before generating (do not silently default):
+          (1) call studio_status(notebook_id, action="immersive_shows") first to show the 2 AI-suggested shows + Custom option;
+          (2) ask the user to pick duration (5|10|20|30|40 min) and, for Custom, tailor show format (explainer, analysis, documentary, news briefing, expert interview, debate, trivia/call-in, on-location tour, investigative report), hosts/voice persona (solo, contrasting hosts, host+guest, narrator+quote reader, anchor+correspondents), music/soundscape (featured music/ambience vs no music/dry studio), speed (fast/natural/slow), tone (warm, clear, analytical, authoritative, curious, playful), and topic/language focus;
+          (3) optionally offer studio_status(action="immersive_preview") for a ~25s MP3 clip + locked voice/sound show_spec before calling studio_create(confirm=True).
         - video: video_format (explainer|brief|cinematic|short), visual_style (auto_select|custom|classic|whiteboard|kawaii|anime|watercolor|retro_print|heritage|paper_craft; not for cinematic/short), video_style_prompt
         - infographic: orientation (landscape|portrait|square), detail_level (concise|standard|detailed), infographic_style (auto_select|sketch_note|professional|bento_grid|editorial|instructional|bricks|clay|anime|kawaii|scientific)
         - slide_deck: slide_format (detailed_deck|presenter_slides), slide_length (short|default)

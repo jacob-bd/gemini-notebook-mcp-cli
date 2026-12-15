@@ -49,7 +49,7 @@ mcp = FastMCP(
 **Skill version:** Server is v{__version__}. If your loaded nlm-skill frontmatter version is older than {__version__}, tell the user once to update it (`nlm skill package` and re-upload for Claude Desktop Chat/Cowork or claude.ai, or `nlm skill update` for local tools) and check tool docstrings for newer features.
 **Account Switching:** Call the `profile` tool (action=list, then action=switch with name=<profile>). The switch lasts until this MCP server restarts and may apply to other open chats if the app shares one server; add make_default=true only when the user asks to change their default account. `nlm login switch <profile>` in a terminal changes the saved default.
 **Confirmation:** Tools with confirm param require user approval before setting confirm=True.
-**Studio:** After creating audio/video/infographic/slides/comic/site, poll studio_status for completion. Comics take 2-15 minutes; interactive sites take 2-5 minutes.
+**Studio:** After creating audio/video/infographic/slides/comic/site, poll studio_status for completion. Comics take 2-15 minutes; interactive sites take 2-5 minutes. For Immersive Audio (audio_format="immersive"): do NOT silently default — call studio_status(action="immersive_shows") first to present the AI-suggested shows + Custom option, ask the user to pick duration (5/10/20/30/40 min) and tailor show format, hosts/voice, music/soundscape, speed, and tone (optionally auditioning a ~25s clip via action="immersive_preview"), then confirm before setting confirm=True.
 **User notices:** If a tool result contains `user_notice`, relay it to the user once in one short line.
 **Active account:** If a tool result contains `active_profile_note`, tell the user which account is in use once per conversation.
 

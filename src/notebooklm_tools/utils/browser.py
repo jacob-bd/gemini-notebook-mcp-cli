@@ -46,7 +46,24 @@ def parse_cookies_from_file(file_path: str | Path) -> dict[str, str]:
             hint="Create the file with cookies copied from browser DevTools.",
         )
 
-    content = path.read_text(encoding="utf-8").strip("\r\n")
+    if path.is_dir():
+        raise AuthenticationError(
+            message=f"Cookie path is a directory: {path}",
+            hint="Pass the path of a text file containing your cookies.",
+        )
+
+    try:
+        content = path.read_text(encoding="utf-8-sig").strip("\r\n")
+    except UnicodeDecodeError as err:
+        raise AuthenticationError(
+            message=f"Cookie file is not valid UTF-8 text: {path}",
+            hint="Save the cookies as a plain UTF-8 text file (JSON, Netscape, or Cookie header).",
+        ) from err
+    except OSError as err:
+        raise AuthenticationError(
+            message=f"Could not read cookie file: {path} ({err.strerror or err})",
+            hint="Check the file path and permissions.",
+        ) from err
 
     # Try to parse as JSON first
     try:

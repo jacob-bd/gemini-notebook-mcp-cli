@@ -43,7 +43,7 @@ def pick_profiles_for_mode(
     """Checkbox picker of saved profiles; ones already in `mode` are shown but disabled."""
     import questionary  # type: ignore[import-not-found]
 
-    from notebooklm_tools.cli.commands.setup import WIZARD_STYLE
+    from notebooklm_tools.cli.commands.setup import WIZARD_STYLE, ask_checkbox_with_back
 
     target_label = "protected" if mode == "protected" else "plain"
     if all(modes.get(p) == mode for p in profiles):
@@ -62,12 +62,14 @@ def pick_profiles_for_mode(
     verb = "protected" if mode == "protected" else "switched back to plain files"
     return cast(
         list[str] | None,
-        questionary.checkbox(
-            f"Which saved logins should be {verb}?",
-            choices=choices,
-            instruction="(↑↓ move · Space select · Enter confirm)",
-            style=WIZARD_STYLE,
-        ).ask(),
+        ask_checkbox_with_back(
+            questionary.checkbox(
+                f"Which saved logins should be {verb}?",
+                choices=choices,
+                instruction="(↑↓ move · Enter select · Space multi-select · Esc back)",
+                style=WIZARD_STYLE,
+            )
+        ),
     )
 
 

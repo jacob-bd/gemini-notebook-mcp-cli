@@ -80,6 +80,56 @@ def ask_with_back(question):
     return question.ask()
 
 
+def ask_checkbox_with_back(question):
+    """Run a questionary checkbox prompt with Esc-to-back and smart Enter.
+
+    - Space toggles items for multi-select as usual.
+    - Enter confirms checked items, or if nothing is checked yet, selects the
+      currently highlighted item so single selection works with just Enter.
+    - Esc cancels and returns None.
+    Mocked questions (no .application) fall back cleanly to ask_with_back().
+    """
+    from contextlib import suppress
+
+    from prompt_toolkit.key_binding import KeyBindings, merge_key_bindings
+    from prompt_toolkit.keys import Keys
+    from questionary.prompts.common import InquirerControl, Separator
+
+    application = getattr(question, "application", None)
+    if application is not None and getattr(application, "key_bindings", None) is not None:
+        ic = next(
+            (
+                w.content
+                for w in application.layout.find_all_windows()
+                if isinstance(w.content, InquirerControl)
+            ),
+            None,
+        )
+        if ic is not None:
+            with suppress(ValueError):
+                application.key_bindings.remove(Keys.ControlM)
+            enter_kb = KeyBindings()
+
+            @enter_kb.add(Keys.ControlM, eager=True)
+            def _enter(event):
+                selected = [c.value for c in ic.get_selected_values()]
+                if not selected and ic.is_selection_valid():
+                    pointed = ic.get_pointed_at()
+                    if (
+                        pointed is not None
+                        and not isinstance(pointed, Separator)
+                        and not pointed.disabled
+                    ):
+                        ic.selected_options.append(pointed.value)
+                        selected = [pointed.value]
+                ic.is_answered = True
+                event.app.exit(result=selected)
+
+            application.key_bindings = merge_key_bindings([application.key_bindings, enter_kb])
+
+    return ask_with_back(question)
+
+
 app = typer.Typer(
     name="setup",
     help="Configure Gemini Notebook MCP server for AI tools",

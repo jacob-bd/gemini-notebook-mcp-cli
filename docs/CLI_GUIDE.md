@@ -369,13 +369,13 @@ nlm source list myproject
 
 ```bash
 nlm skill list                           # Show installation status
-nlm skill update                         # Update local skill folders (add --package to also rebuild nlm-skill.zip)
+nlm skill update                         # Update local skill folders (add --package to also rebuild nlm-skill-v<version>.zip)
 nlm skill install claude-code            # Install for Claude Code
 nlm skill install cursor                 # Install for Cursor AI
 nlm skill install <tool> --level project # Install at project level
 nlm skill uninstall <tool>               # Remove skill
 nlm skill show                           # View skill content
-nlm skill package                        # ~/Downloads/nlm-skill.zip for Claude Desktop / claude.ai upload
+nlm skill package                        # ~/Downloads/nlm-skill-v<version>.zip for Claude Desktop / claude.ai upload
 nlm skill package --output DIR           # Save the zip somewhere else
 
 # Verb-first alternatives
@@ -403,7 +403,7 @@ nlm skill install alef-agent
 Claude account, not local skill folders (the desktop app's **Code** tab is
 Claude Code and uses `~/.claude/skills/`). `nlm skill update` updates local
 folders only; pass `--package` or run `nlm skill package` to rebuild
-`nlm-skill.zip` (the `nlm-skill/` folder with `SKILL.md` and `references/`) and
+`nlm-skill-v<version>.zip` (the `nlm-skill/` folder with `SKILL.md` and `references/`) and
 re-upload it via **Customize → Skills → Add** → pick the file → turn it on. The
 packaged `SKILL.md` carries its version under `metadata:` as the skill upload
 format requires.

@@ -69,3 +69,54 @@ def test_build_status_rows_current_skill_shows_version():
 
     row = w.build_status_rows(targets, state_fn)[0]
     assert row["skill"] == "✓ v0.2.0"
+
+
+def test_build_status_rows_claude_desktop_upload_zip_states():
+    targets = [
+        w.SetupTarget(
+            "claude-desktop:regular", "Claude Desktop (subscription)", True, True, Path("/a"), None
+        ),
+        w.SetupTarget(
+            "claude-desktop:3p", "Claude Desktop (Relay AI / 3P)", True, False, Path("/b"), None
+        ),
+    ]
+
+    states = {
+        "claude-desktop:regular": {
+            "supported": True,
+            "upload_zip": True,
+            "installed": True,
+            "version": "0.19.0",
+            "package_version": "0.20.1",
+            "upgrade_available": True,
+        },
+        "claude-desktop:3p": {
+            "supported": True,
+            "upload_zip": True,
+            "installed": False,
+            "version": None,
+            "package_version": "0.20.1",
+            "upgrade_available": False,
+        },
+    }
+    rows = {r["tool"]: r for r in w.build_status_rows(targets, lambda t: states[t.id])}
+    assert rows["Claude Desktop (subscription)"]["skill"] == "⬆ v0.19.0 → v0.20.1 (zip)"
+    assert rows["Claude Desktop (Relay AI / 3P)"]["skill"] == "– upload zip"
+
+
+def test_skill_state_for_claude_desktop_uses_packaged_zip_state(monkeypatch, tmp_path):
+    from notebooklm_tools import __version__
+    from notebooklm_tools.cli import skill_package as sp
+
+    monkeypatch.setenv("NOTEBOOKLM_MCP_CLI_PATH", str(tmp_path / "storage"))
+    target = w.SetupTarget("claude-desktop:regular", "Claude Desktop", True, True, Path("/a"), None)
+
+    st_none = w._skill_state_for(target)
+    assert st_none["upload_zip"] is True
+    assert st_none["installed"] is False
+
+    sp.record_packaged_skill(tmp_path / "nlm-skill.zip", version=__version__)
+    st_cur = w._skill_state_for(target)
+    assert st_cur["installed"] is True
+    assert st_cur["upgrade_available"] is False
+    assert st_cur["version"] == __version__

@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.2] - 2026-12-18
+
+### Changed
+
+- **Versioned Claude skill upload zip (`nlm-skill-v<version>.zip`):** `nlm skill package`, `nlm skill update --package`, and the `nlm setup` wizard now include the package version in the zip filename (for example, `nlm-skill-v0.20.2.zip`) while keeping the internal `nlm-skill/` folder structure required by Claude Desktop and claude.ai, preventing filename collisions across upgrades.
+- **Intuitive single-item selection in `nlm setup`:** Across all checkbox pickers (MCP tools, skills, removals, and credential protection), pressing **Enter** with nothing checked now selects the currently highlighted row directly, while **Space** remains available for multi-select and **Esc** goes back.
+- **Claude Desktop / claude.ai zip status visibility in `nlm setup`:** The **Add the skill** picker and **Show my tools' status** table now surface the packaged upload zip version (missing, upgrade available, or up to date) instead of hiding Claude Desktop skills as `n/a`, and skill result tables display styled green checkmarks and human-readable target labels (`Claude Desktop / claude.ai`).
+- **Bundled AI skill best practices (`SKILL.md` and references):**
+  - **Comics:** Added a live-verified **Text Series Bible** continuity workflow triggered automatically for sequels, Part 2s, next chapters, or recurring characters (explicitly warning not to re-upload rendered comic images/PDFs containing illustrated faces, which NotebookLM rejects with `status: 3`), plus explicit title/`THE END` bookends, one-beat-per-panel pacing, and within-theme texture cues.
+  - **Immersive Audio:** Added the 3–10 focused source sweet spot, explicit anti-hype/anti-cliché guardrails, and exact-figure verification caveats.
+  - **Interactive Sites:** Added the in-app Source Citation Drawer pattern and a blueprint-first schema extraction pipeline for complex multi-source dashboards.
+- **README hero banner refresh:** Replaced `docs/media/header.jpg` with an updated widescreen architecture banner highlighting the CLI, MCP server, AI skill, supported clients, and Studio outputs.
+
+### Fixed
+
+- **Silent bounce-back on skill picker:** Fixed an issue where pressing **Enter** on a highlighted item (such as **Claude Desktop / claude.ai**) without first pressing **Space** returned silently to the main menu with no output.
+- **All-connected MCP picker crash:** Guarded `nlm setup` → **Add the MCP** when every detected tool is already connected instead of raising an `AttributeError` inside `questionary`.
+- **Consistent Esc navigation in Credential Protection:** Wired the remaining confirm and profile-picker prompts in Credential Protection through `ask_with_back` / `ask_checkbox_with_back` so **Esc** goes back from every screen.
+
 ## [0.20.1] - 2026-12-15
 
 ### Added

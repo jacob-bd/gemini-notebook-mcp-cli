@@ -22,7 +22,14 @@ from notebooklm_tools import __version__
 from notebooklm_tools.utils.config import get_storage_dir
 
 SKILL_NAME = "nlm-skill"
-ZIP_NAME = f"{SKILL_NAME}.zip"
+
+
+def zip_filename(version: str = __version__) -> str:
+    """Return the versioned skill upload zip filename (e.g. 'nlm-skill-v0.20.1.zip')."""
+    return f"{SKILL_NAME}-v{version}.zip"
+
+
+ZIP_NAME = zip_filename()
 
 # Frontmatter keys defined by the Agent Skills specification.
 ALLOWED_KEYS = {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
@@ -72,13 +79,13 @@ def validate_frontmatter(skill_md: str, folder_name: str) -> None:
 
 
 def build_skill_zip(output_dir: Path, data_dir: Path | None = None) -> Path:
-    """Build <output_dir>/nlm-skill.zip; replaces an existing one atomically."""
+    """Build <output_dir>/nlm-skill-v<version>.zip; replaces an existing one atomically."""
     data_dir = data_dir or _data_dir()
     skill_md = packaged_skill_md((data_dir / "SKILL.md").read_text(encoding="utf-8"), __version__)
     validate_frontmatter(skill_md, SKILL_NAME)
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    target = output_dir / ZIP_NAME
+    target = output_dir / zip_filename()
     fd, tmp_name = tempfile.mkstemp(prefix=".nlm-skill-", suffix=".zip", dir=output_dir)
     os.close(fd)
     try:

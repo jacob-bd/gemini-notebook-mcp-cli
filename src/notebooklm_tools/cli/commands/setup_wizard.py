@@ -14,15 +14,19 @@ from rich.panel import Panel
 from rich.table import Table
 
 from notebooklm_tools.cli.commands import setup, skill
-from notebooklm_tools.cli.commands.setup import WIZARD_STYLE, ask_with_back
+from notebooklm_tools.cli.commands.setup import WIZARD_STYLE, ask_checkbox_with_back, ask_with_back
 from notebooklm_tools.cli.setup_safety import ConfigParseError, capture_backups
 from notebooklm_tools.cli.utils import make_console
 
 console = make_console()
 
-LEGEND_SELECT = "● = will do it   ○ = skip"
-LEGEND_CONNECT = "● = will do it   ○ = skip   ·   nothing is pre-selected"
-LEGEND_REMOVE = "● = will remove   ○ = keep"
+LEGEND_SELECT = (
+    "● = selected   ○ = not selected   ·   Enter picks highlighted, Space picks multiple"
+)
+LEGEND_CONNECT = (
+    "● = selected   ○ = not selected   ·   Enter picks highlighted, Space picks multiple"
+)
+LEGEND_REMOVE = "● = will remove   ○ = keep   ·   Enter picks highlighted, Space picks multiple"
 REASSURANCE_LINE = "Originals backed up in case you want to revert."
 
 
@@ -352,6 +356,11 @@ def run_add(selected: list[str]) -> list[SetupResult]:
     return results
 
 
+_RESULT_TARGET_LABELS = {
+    "claude-desktop-upload": "Claude Desktop / claude.ai",
+}
+
+
 def _display_results_summary(title: str, results: list[SetupResult]) -> None:
     """Print a Rich table summarizing actions and backup locations."""
     if not results:
@@ -368,6 +377,10 @@ def _display_results_summary(title: str, results: list[SetupResult]) -> None:
             "configured": "[green]✓ connected[/green]",
             "already": "[green]✓ already connected[/green]",
             "repaired": "[green]✓ repaired[/green]",
+            "installed": "[green]✓ installed[/green]",
+            "updated": "[green]✓ updated[/green]",
+            "current": "[green]✓ up to date[/green]",
+            "newer": "[cyan]✓ newer kept[/cyan]",
             "removed": "[green]✓ removed[/green]",
             "created": "[green]✓ created[/green]",
             "skipped": "[yellow]skipped[/yellow]",
@@ -375,7 +388,8 @@ def _display_results_summary(title: str, results: list[SetupResult]) -> None:
             "partial": "[yellow]⚠ partial[/yellow]",
         }.get(res.status, res.status)
 
-        table.add_row(res.id, status_style, res.message)
+        target_label = _RESULT_TARGET_LABELS.get(res.id, res.id)
+        table.add_row(target_label, status_style, res.message)
         any_backup = any_backup or bool(res.backup_paths)
 
     console.print()
@@ -399,6 +413,38 @@ def _print_claude_desktop_next_steps(results: list[SetupResult]) -> None:
         )
 
 
+def _packaged_skill_version_state() -> dict:
+    """Return version + upgrade state for the Claude Desktop / claude.ai upload zip."""
+    from packaging.version import InvalidVersion, Version
+
+    from notebooklm_tools import __version__
+    from notebooklm_tools.cli import skill_package as sp
+
+    state = sp.get_packaged_skill_state()
+    if not state:
+        return {
+            "supported": True,
+            "upload_zip": True,
+            "installed": False,
+            "version": None,
+            "package_version": __version__,
+            "upgrade_available": False,
+        }
+    ver = state["version"]
+    try:
+        upgrade = Version(ver) < Version(__version__)
+    except InvalidVersion:
+        upgrade = True
+    return {
+        "supported": True,
+        "upload_zip": True,
+        "installed": True,
+        "version": ver,
+        "package_version": __version__,
+        "upgrade_available": upgrade,
+    }
+
+
 def build_status_rows(targets: list[SetupTarget], state_fn) -> list[dict]:
     """Assemble per-tool status: connection state + skill state/version/upgrade."""
     rows: list[dict] = []
@@ -410,7 +456,14 @@ def build_status_rows(targets: list[SetupTarget], state_fn) -> list[dict]:
         else:
             conn = "✓ set up" if t.configured else "✗ not yet"
         st = state_fn(t)
-        if not st["supported"]:
+        if st.get("upload_zip"):
+            if not st["installed"]:
+                skill_cell = "– upload zip"
+            elif st["upgrade_available"]:
+                skill_cell = f"⬆ v{st['version']} → v{st['package_version']} (zip)"
+            else:
+                skill_cell = f"✓ v{st['version']} (zip)"
+        elif not st["supported"]:
             skill_cell = "– n/a"
         elif not st["installed"]:
             skill_cell = "✗ not yet"
@@ -425,6 +478,8 @@ def build_status_rows(targets: list[SetupTarget], state_fn) -> list[dict]:
 
 def _skill_state_for(target: SetupTarget) -> dict:
     """Skill version state for a target, keyed by its skill tool id."""
+    if target.id.startswith("claude-desktop:"):
+        return _packaged_skill_version_state()
     tool = target.skill_id or target.id
     return skill.skill_version_state(tool, "user")
 
@@ -461,6 +516,10 @@ def _flow_status() -> int:
     console.print("[dim]Only tools found on your machine are shown.[/dim]")
     if any(r["connection"].startswith("⚠") for r in rows):
         console.print('[dim]⚠ = pick "Add the MCP to my tools/agents" to fix it.[/dim]')
+    if any("zip" in r["skill"] for r in rows):
+        console.print(
+            '[dim]Claude Desktop / claude.ai skills are uploaded as a zip via "Add the skill to my tools/agents".[/dim]'
+        )
     return 0
 
 
@@ -498,11 +557,13 @@ def _check_wizard_protect_prompt() -> None:
             return
 
         console.print()
-        ans = questionary.confirm(
-            f"Protect the '{profile}' saved login in your OS keystore?",
-            default=False,
-            style=WIZARD_STYLE,
-        ).ask()
+        ans = ask_with_back(
+            questionary.confirm(
+                f"Protect the '{profile}' saved login in your OS keystore?",
+                default=False,
+                style=WIZARD_STYLE,
+            )
+        )
 
         if ans is None:
             return
@@ -579,7 +640,9 @@ def _flow_credential_protection() -> int:
             if mode == "protected"
             else f"Restore '{name}' to a plain file? Anyone who can read your files could read the login."
         )
-        ok = questionary.confirm(question, default=(mode == "protected"), style=WIZARD_STYLE).ask()
+        ok = ask_with_back(
+            questionary.confirm(question, default=(mode == "protected"), style=WIZARD_STYLE)
+        )
         targets = [name] if ok else []
     else:
         targets = pf.pick_profiles_for_mode(list(modes), mode, modes) or []
@@ -692,12 +755,17 @@ def _flow_add() -> int:
         console.print("You can still install the skill for a detected skill-capable tool.")
         return 0 if _flow_skill_offer([]) else 130
 
+    connect_rows = build_connect_rows(detected)
+    if all(row.disabled for row in connect_rows):
+        console.print("[green]✓[/green] All detected AI tools are already connected.")
+        return 0 if _flow_skill_offer([]) else 130
+
     console.print(f"[dim]{LEGEND_CONNECT}[/dim]")
-    selected = ask_with_back(
+    selected = ask_checkbox_with_back(
         questionary.checkbox(
             "Select which tools to connect:",
-            choices=rows_to_choices(build_connect_rows(detected)),
-            instruction="(↑↓ move · Space toggle · A all · Enter confirm · Esc to go back)",
+            choices=rows_to_choices(connect_rows),
+            instruction="(↑↓ move · Enter select · Space multi-select · A all · Esc back)",
             style=WIZARD_STYLE,
         )
     )
@@ -752,11 +820,16 @@ UPLOAD_ROW_VALUE = "claude-desktop-upload"
 
 def with_upload_row(rows: list[PickerRow]) -> list[PickerRow]:
     """Append the always-offered, never pre-ticked Claude Desktop / claude.ai row."""
+    state = _packaged_skill_version_state()
+    if not state["installed"]:
+        note = "· creates a file to upload"
+    elif state["upgrade_available"]:
+        note = f"· v{state['version']} zip · upgrade available"
+    else:
+        note = f"· v{state['version']} zip created · rebuild"
     return [
         *rows,
-        PickerRow(
-            None, "Claude Desktop / claude.ai", UPLOAD_ROW_VALUE, note="· creates a file to upload"
-        ),
+        PickerRow(None, "Claude Desktop / claude.ai", UPLOAD_ROW_VALUE, note=note),
     ]
 
 
@@ -768,7 +841,8 @@ def _make_upload_zip() -> SetupResult:
     except (OSError, ValueError) as exc:
         return SetupResult(UPLOAD_ROW_VALUE, "failed", None, (), f"Couldn't create file: {exc}")
     sp.record_packaged_skill(zip_path)
-    return SetupResult(UPLOAD_ROW_VALUE, "created", zip_path, (), "File ready to upload")
+    short_path = str(zip_path).replace(str(Path.home()), "~")
+    return SetupResult(UPLOAD_ROW_VALUE, "created", zip_path, (), f"Saved to {short_path}")
 
 
 def _show_upload_steps(zip_path: Path) -> None:
@@ -844,17 +918,18 @@ def _flow_skill_offer(
     skill_rows = with_upload_row(build_skill_rows(tool_options, level, selected_mcp_ids))
 
     console.print(f"[dim]{LEGEND_SELECT}[/dim]")
-    chosen_skills = ask_with_back(
+    chosen_skills = ask_checkbox_with_back(
         questionary.checkbox(
             "Add the skill to which tools?",
             choices=rows_to_choices(skill_rows),
-            instruction="(↑↓ move · Space toggle · A all · Enter confirm · Esc to go back)",
+            instruction="(↑↓ move · Enter select · Space multi-select · A all · Esc back)",
             style=WIZARD_STYLE,
         )
     )
     if chosen_skills is None:
         return False
     if not chosen_skills:
+        console.print("[dim]No tools selected.[/dim]")
         return True
 
     # The upload file isn't a local install: make it after the local tools, so a
@@ -1193,11 +1268,11 @@ def _flow_remove() -> int:
 
     try:
         console.print(f"[dim]{LEGEND_REMOVE}[/dim]")
-        selected_labels = ask_with_back(
+        selected_labels = ask_checkbox_with_back(
             questionary.checkbox(
                 "Select what to remove:",
                 choices=rows_to_choices(build_remove_rows(targets)),
-                instruction="(↑↓ move · Space toggle · Enter confirm · Esc to go back)",
+                instruction="(↑↓ move · Enter select · Space multi-select · Esc back)",
                 style=WIZARD_STYLE,
             )
         )

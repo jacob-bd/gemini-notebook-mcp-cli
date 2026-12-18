@@ -1,6 +1,6 @@
 # Gemini Notebook (formerly Google NotebookLM) CLI & MCP Server
 
-![Gemini Notebook MCP Header](docs/media/header.jpg)
+![Gemini Notebook CLI, MCP Server & AI Skill](docs/media/header.jpg)
 
 [![PyPI version](https://img.shields.io/pypi/v/notebooklm-mcp-cli)](https://pypi.org/project/notebooklm-mcp-cli/)
 [![PyPI downloads](https://img.shields.io/pypi/dm/notebooklm-mcp-cli)](https://pypistats.org/packages/notebooklm-mcp-cli)
@@ -82,7 +82,7 @@ Gemini Notebook — no config files to edit. Pick an option with the arrow keys:
 - **Esc** goes back from any screen (and quits from the main menu).
 - Every file is **backed up** to `~/.notebooklm-mcp-cli/backups/` before it is changed.
 - **Connects to:** Claude Code, Claude Desktop (regular and Relay AI / 3P), Codex CLI / ChatGPT desktop app, Gemini CLI, Cursor, Windsurf, Cline, Antigravity, GitHub Copilot (VS Code), and OpenCode. The skill also installs for Hermes and OpenClaw.
-- **Claude Desktop Chat & Cowork, and claude.ai:** these only use skills uploaded to your Claude account. In **Add the skill**, tick **Claude Desktop / claude.ai** — the wizard saves `~/Downloads/nlm-skill.zip` and shows where to upload it (**Customize → Skills → Add**). Or run `nlm skill package`.
+- **Claude Desktop Chat & Cowork, and claude.ai:** these only use skills uploaded to your Claude account. In **Add the skill**, select **Claude Desktop / claude.ai** — the wizard saves `~/Downloads/nlm-skill-v<version>.zip` and shows where to upload it (**Customize → Skills → Add**). Or run `nlm skill package`.
 - **Claude Desktop:** fully quit it (Cmd+Q) before connecting — it can overwrite its settings while open, so the wizard refuses to write until it's closed.
 - **Scripts and CI:** every option has a direct command — `nlm setup add <tool>`, `nlm setup remove <tool>`, `nlm setup list`, `nlm skill install <tool>`. See [MCP Configuration](#mcp-configuration).
 
@@ -517,12 +517,12 @@ skills uploaded to your Claude account. Create the upload file with the wizard
 (tick **Claude Desktop / claude.ai** in **Add the skill**) or directly:
 
 ```bash
-nlm skill package                  # saves ~/Downloads/nlm-skill.zip
+nlm skill package                  # saves ~/Downloads/nlm-skill-v<version>.zip
 nlm skill package --output ~/Desktop
 ```
 
 Then in Claude Desktop (or claude.ai) open **Customize → Skills → Add**, pick
-`nlm-skill.zip`, and turn the skill on. `nlm skill update` only updates local
+`nlm-skill-v<version>.zip`, and turn the skill on. `nlm skill update` only updates local
 skill folders (such as Claude Code / Desktop's **Code** tab); after upgrading
 `nlm`, run `nlm skill package` (or `nlm skill update --package`) and re-upload
 the new zip for Chat, Cowork, and claude.ai. The MCP for Chat and Cowork comes

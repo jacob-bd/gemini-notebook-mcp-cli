@@ -836,3 +836,107 @@ def test_add_one_mcp_skip_when_user_declines_to_quit(monkeypatch, tmp_path):
     monkeypatch.setattr(setup_wizard, "_wait_for_claude_desktop_to_quit", lambda *a: False)
     with pytest.raises(setup_wizard._BackRequested):
         setup_wizard.add_one_mcp("claude-desktop:3p")
+
+
+def test_ask_checkbox_with_back_enter_selects_highlighted_and_space_multiselects():
+    import questionary
+
+    from notebooklm_tools.cli.commands.setup import ask_checkbox_with_back
+
+    choices = [
+        questionary.Choice("One", value="one"),
+        questionary.Choice("Two", value="two"),
+        questionary.Choice("Three", value="three"),
+    ]
+
+    with create_pipe_input() as inp:
+        q = questionary.checkbox("Pick:", choices=choices, input=inp, output=DummyOutput())
+        inp.send_text("\x1b[B\r")  # Down -> Two, Enter (no Space)
+        assert ask_checkbox_with_back(q) == ["two"]
+
+    with create_pipe_input() as inp:
+        q = questionary.checkbox("Pick:", choices=choices, input=inp, output=DummyOutput())
+        inp.send_text(" \x1b[B\r")  # Space on One, Down to Two (unchecked), Enter
+        assert ask_checkbox_with_back(q) == ["one"]
+
+    with create_pipe_input() as inp:
+        q = questionary.checkbox("Pick:", choices=choices, input=inp, output=DummyOutput())
+        inp.send_text(" \x1b[B \r")  # Space on One, Down, Space on Two, Enter
+        assert ask_checkbox_with_back(q) == ["one", "two"]
+
+    with create_pipe_input() as inp:
+        q = questionary.checkbox("Pick:", choices=choices, input=inp, output=DummyOutput())
+        inp.send_text("\x1b")  # Esc -> None
+        assert ask_checkbox_with_back(q) is None
+
+
+def test_flow_add_all_already_connected_skips_checkbox_without_crashing(monkeypatch, capsys):
+    targets = [
+        setup_wizard.SetupTarget("codex", "Codex", True, True, Path("/tmp/config.toml"), "agents")
+    ]
+    monkeypatch.setattr(setup_wizard, "scan_mcp_targets", lambda: targets)
+    offers = []
+    monkeypatch.setattr(
+        setup_wizard, "_flow_skill_offer", lambda sel, **kw: offers.append(sel) or True
+    )
+    assert setup_wizard._flow_add() == 0
+    assert offers == [[]]
+    assert "already connected" in capsys.readouterr().out.lower()
+
+
+def test_results_summary_formats_skill_statuses_and_upload_label(capsys):
+    results = [
+        setup_wizard.SetupResult("agents", "installed", Path("/a"), (), "Installed"),
+        setup_wizard.SetupResult("cursor", "updated", Path("/b"), (), "Updated"),
+        setup_wizard.SetupResult("claude-code", "current", Path("/c"), (), "Current"),
+        setup_wizard.SetupResult(
+            setup_wizard.UPLOAD_ROW_VALUE, "created", Path("/d/nlm-skill.zip"), (), "Saved"
+        ),
+    ]
+    setup_wizard._display_results_summary("Skill Setup Results", results)
+    out = capsys.readouterr().out
+    assert "✓ installed" in out
+    assert "✓ updated" in out
+    assert "✓ up to date" in out
+    assert "Claude Desktop / claude.ai" in out
+    assert "claude-desktop-upload" not in out
+
+
+def test_with_upload_row_reflects_packaged_skill_state(monkeypatch, tmp_path):
+    from notebooklm_tools import __version__
+    from notebooklm_tools.cli import skill_package as sp
+
+    monkeypatch.setenv("NOTEBOOKLM_MCP_CLI_PATH", str(tmp_path / "storage"))
+
+    row_none = setup_wizard.with_upload_row([])[-1]
+    assert row_none.checked is False
+    assert "creates a file to upload" in (row_none.note or "")
+
+    sp.record_packaged_skill(tmp_path / "nlm-skill.zip", version="0.0.1")
+    row_old = setup_wizard.with_upload_row([])[-1]
+    assert row_old.checked is False
+    assert "0.0.1" in (row_old.note or "")
+    assert "upgrade available" in (row_old.note or "")
+
+    sp.record_packaged_skill(tmp_path / "nlm-skill.zip", version=__version__)
+    row_cur = setup_wizard.with_upload_row([])[-1]
+    assert row_cur.checked is False
+    assert __version__ in (row_cur.note or "")
+    assert "rebuild" in (row_cur.note or "")
+
+
+def test_skill_offer_empty_selection_prints_note(monkeypatch, capsys):
+    monkeypatch.setattr(skill, "get_skill_destination", lambda tool, level: None)
+    monkeypatch.setattr(
+        setup_wizard.questionary,
+        "select",
+        lambda *a, **kw: SimpleNamespace(ask=lambda: "All my projects      (recommended)"),
+    )
+    monkeypatch.setattr(
+        setup_wizard.questionary,
+        "checkbox",
+        lambda *a, **kw: SimpleNamespace(ask=lambda: []),
+    )
+    assert setup_wizard._flow_skill_offer([], ask_first=False) is True
+    out = capsys.readouterr().out
+    assert "No tools selected" in out

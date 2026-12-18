@@ -176,7 +176,7 @@ the normal Claude Desktop connection.)
 ### Fix
 
 1. Run `nlm skill package` (or `nlm setup` → **Add the skill to my tools/agents**
-   → tick **Claude Desktop / claude.ai**). It saves `~/Downloads/nlm-skill.zip`.
+   → select **Claude Desktop / claude.ai**). It saves `~/Downloads/nlm-skill-v<version>.zip`.
 2. In Claude Desktop or claude.ai open **Customize → Skills → Add**, pick the
    file, and turn the skill on.
 3. After updating `nlm`, repeat both steps — `nlm setup` can't see skills

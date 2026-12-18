@@ -789,7 +789,7 @@ nlm skill list                              # Show installation status for all t
 nlm skill install <tool>                    # Install at user level (default)
 nlm skill install <tool> --level project    # Install at project level
 nlm skill update                            # Update all outdated skills
-nlm skill package                           # Create ~/Downloads/nlm-skill.zip to upload in Claude Desktop / claude.ai (Customize > Skills > Add)
+nlm skill package                           # Create ~/Downloads/nlm-skill-v<version>.zip to upload in Claude Desktop / claude.ai (Customize > Skills > Add)
 nlm skill update <tool>                     # Update a specific tool's skill
 nlm skill uninstall <tool>                  # Remove installed skill
 nlm skill show                              # Display skill content
@@ -932,7 +932,7 @@ command without `--scope user` configures the current workspace.
 
 **Wizard menu:** Show my tools' status · Add the MCP to my tools/agents · Add the skill to my tools/agents · Remove an MCP or skill · Copy MCP setup for a tool not listed · Exit. Only detected tools are listed; nothing is pre-selected in the connect and remove lists; Esc goes back. The wizard needs a real terminal (it exits with a hint when run non-interactively).
 
-**Claude Desktop Chat/Cowork and claude.ai:** they only load skills uploaded to the user's account. `nlm skill package` (or the wizard's **Claude Desktop / claude.ai** skill row) writes `~/Downloads/nlm-skill.zip`; upload via Customize → Skills → Add.
+**Claude Desktop Chat/Cowork and claude.ai:** they only load skills uploaded to the user's account. `nlm skill package` (or the wizard's **Claude Desktop / claude.ai** skill row) writes `~/Downloads/nlm-skill-v<version>.zip`; upload via Customize → Skills → Add.
 
 **Guided Removal & Recovery:** Run `nlm setup` and choose **Remove an MCP or skill** to review and remove MCP configurations or skills with separate default-No confirmations. Before any modification, backups are saved to `~/.notebooklm-mcp-cli/backups/`. Files with JSONC comments are left unchanged and reported for manual removal.
 

@@ -1,6 +1,6 @@
 ---
 name: nlm-skill
-version: "0.20.1"
+version: "0.20.2"
 description: 'Expert guide for the Gemini Notebook (formerly Google NotebookLM) CLI (`nlm`) and MCP server - interfaces for Gemini Notebook. Use this skill when users want to interact with Gemini Notebook programmatically, including: creating/managing notebooks, checking plan usage and quota windows, adding sources (URLs, YouTube, text, Google Drive), generating content (podcasts, immersive audio shows, reports, interactive reports, interactive sites/web apps, quizzes, flashcards, mind maps, slides, infographics, comics, videos, data tables), conducting research, chatting with sources, or automating Gemini Notebook workflows. Triggers on mentions of "nlm", "notebooklm", "Gemini Notebook", "plan usage", "quota", "podcast generation", "audio overview", "immersive audio", "immersive overview", "immersive show", "comic", "interactive site", "interactive app", "make me a site", "web app", "interactive report", "lesson report", "refactor document", "critique draft", or any Gemini Notebook-related automation task.'
 ---
 
@@ -526,6 +526,15 @@ questions across duration, format, hosts/voices, music/soundscape, pace, and ton
      `source_ids` to the story-bible / script text source. Don't mix style-reference web
      research into plot sources (it won't change the renderer and can leak unwanted
      plot/tone); for younger readers, drop forums, fan wikis, and mature reviews.
+   - **Multi-issue series & character continuity:** Trigger automatically when the user
+     asks for a **sequel, Part 2, next chapter, series, follow-up comic, or the same
+     characters** (or offer it when the notebook already has a completed comic). **Do not**
+     re-upload rendered comic images or PDFs containing illustrated faces as sources
+     (Google rejects them with `status: 3`). Instead, inspect the prior comic's
+     `studio_status(include_details=True)` script and a downloaded JPG (if vision is
+     available), add a **Text Series Bible** via `source_add(source_type="text")` locking
+     character appearances, outfits, setting, prior-chapter recap, and the next beat
+     sheet, then scope `source_ids` to that Series Bible plus the new topic sources.
 2. **Polling (short calls for bridged/remote clients):** Generation takes 2–15 minutes.
    Poll `studio_status` on short calls every 60–90 s (`elapsed_seconds` tracks wait
    time while `queued`/`in_progress`) until `completed` or `failed`. Never rely on a
@@ -1072,11 +1081,11 @@ nlm skill update                            # Update all outdated skills
 nlm skill update <tool>                     # Update specific skill (e.g., claude-code)
 nlm skill install <tool>                    # Install skill
 nlm skill uninstall <tool>                  # Uninstall skill
-nlm skill package                           # ~/Downloads/nlm-skill.zip for Claude Desktop / claude.ai
+nlm skill package                           # ~/Downloads/nlm-skill-v<version>.zip for Claude Desktop / claude.ai
 ```
 
 Claude Desktop's Chat and Cowork tabs (and claude.ai) only load skills uploaded
-to the user's Claude account: upload `nlm-skill.zip` via **Customize → Skills →
+to the user's Claude account: upload `nlm-skill-v<version>.zip` via **Customize → Skills →
 Add**. The desktop app's Code tab is Claude Code and uses `~/.claude/skills/`.
 
 **Verb-first aliases**: `nlm update skill`, `nlm list skills`, `nlm install skill`

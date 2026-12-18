@@ -26,7 +26,7 @@ Unlike standard `deep_dive` or `brief` podcasts (which can fast-track), **Immers
 
 ### Stage 1: Silent Source Recon & Live Show Discovery (Before Asking the User)
 Never ask blind questions before inspecting the notebook:
-1. Check the notebook's sources and themes (`notebook_get` / `notebook_describe`). Note if unrelated sources should be excluded via `source_ids`.
+1. Check the notebook's sources and themes (`notebook_get` / `notebook_describe`). Aim for the **3–10 focused sources sweet spot** via `source_ids`: 1–2 thin sources produce padded 20–40 min shows, while 30+ mixed documents flatten depth into surface skimming. For sprawling notebooks, narrow `source_ids` to complementary angles or pre-plan the episode outline with `notebook_query`.
 2. Call `studio_status(notebook_id, action="immersive_shows", language=<lang>)` (CLI: `nlm audio shows <nb-id> --json`) to fetch Gemini Notebook's **live AI-suggested shows** grounded in these sources.
    - Each call generates fresh, non-deterministic shows with `title`, `premise`, `archetype_id`, `speaker_summary`, and `sound_summary`.
    - **Save the exact returned show objects** — never pass a bare index across separate calls; pass the full `immersive_show` dict to `studio_create` or `immersive_preview`.
@@ -140,15 +140,16 @@ Structure custom `focus_prompt` values cleanly (target ~500–1,800 characters; 
 1. **Format & Premise:** Open with the native format directive + one vivid sentence stating the show's angle and target audience.
 2. **Cast & Voice Direction:** State the host setup + voice persona(s) (and optional contrast in register, pace, or perspective).
 3. **Music & Soundscape Design:** Explicitly direct music on/off, genre/instrumentation, room acoustics, opening cue (e.g., *"open directly on speech"* vs. *"open on a 2-second newsroom chime"*), and transitions.
-4. **Speed & Tone:** Include the native speed and tone directives.
+4. **Speed, Tone & Anti-Cliché Guardrail:** Include the native speed and tone directives. For analytical, academic, executive, or grounded late-night episodes, explicitly curb default AI-podcast hype: *"Avoid forced enthusiasm, melodrama, forced chuckles, self-congratulatory banter, and clichés like 'game-changer', 'mind-blowing', 'deep dive', or 'aha moment'."*
 5. **Content Pillars & Act Structure:** Name the 2–5 concrete themes, case studies, figures, or debates from Stage 1 recon — and map them to chapters for 10–40 min episodes.
-6. **Grounding Anchor:** Always close with: `Use ONLY facts, figures, quotes, and details from the uploaded sources; do not invent outside claims.`
+6. **Grounding Anchor:** Always close with: `Use ONLY facts, figures, quotes, and details from the uploaded sources; do not invent outside claims.` *(Note: audio overviews excel at conceptual synthesis and listening on the go, not verbatim number/methodology auditing — pair with cited `notebook_query` answers or a Data Table when exact figures matter.)*
 
 **Language & Accent Reminder:** Always set the regional BCP-47 `language` parameter (`es-419` vs. `es-ES`, `en-GB` vs. `en-US`, `zh-CN`, `pt-BR`) — prompt text alone does not reliably override voice accent.
 
 **Anti-Patterns to Avoid:**
 - Passing `audio_length` (`short`/`default`/`long`) with `audio_format="immersive"` (rejected — always use `audio_minutes`).
-- Asking for a 40-minute episode without chapter/act structure (tends to wander without clear beats).
+- Asking for a 30–40 minute episode on only 1–2 thin sources or without chapter/act structure (tends to pad and wander).
+- Dumping 30+ mixed sources without narrowing `source_ids` (hosts skim surface bullet points instead of going deep).
 - Mixing contradictory audio cues (*"feature music throughout"* + *"clean dry studio with zero sound"*).
 - Reusing a 1-based show number across separate `immersive_shows` calls (each call generates brand-new shows; always pass the returned `immersive_show` dict).
 

@@ -16,7 +16,7 @@ def _frontmatter(text):
 
 def test_zip_layout_and_contents(tmp_path):
     zip_path = sp.build_skill_zip(tmp_path)
-    assert zip_path == tmp_path / "nlm-skill.zip"
+    assert zip_path == tmp_path / f"nlm-skill-v{__version__}.zip"
     with zipfile.ZipFile(zip_path) as zf:
         names = zf.namelist()
         assert all(n.startswith("nlm-skill/") for n in names)
@@ -72,20 +72,23 @@ def test_validate_frontmatter_rejects(text, folder, message):
 
 
 def test_overwrites_existing_zip(tmp_path):
-    (tmp_path / "nlm-skill.zip").write_text("stale")
+    target = tmp_path / sp.zip_filename()
+    target.write_text("stale")
     zip_path = sp.build_skill_zip(tmp_path)
+    assert zip_path == target
     assert zipfile.is_zipfile(zip_path)
 
 
 def test_failed_validation_leaves_existing_zip_untouched(tmp_path, monkeypatch):
-    (tmp_path / "nlm-skill.zip").write_text("stale")
+    target = tmp_path / sp.zip_filename()
+    target.write_text("stale")
     monkeypatch.setattr(
         sp, "validate_frontmatter", lambda *a: (_ for _ in ()).throw(ValueError("bad"))
     )
     with pytest.raises(ValueError):
         sp.build_skill_zip(tmp_path)
-    assert (tmp_path / "nlm-skill.zip").read_text() == "stale"
-    assert [p.name for p in tmp_path.iterdir()] == ["nlm-skill.zip"]  # no temp leftovers
+    assert target.read_text() == "stale"
+    assert [p.name for p in tmp_path.iterdir()] == [target.name]  # no temp leftovers
 
 
 def test_creates_missing_output_dir(tmp_path):
@@ -120,7 +123,7 @@ def test_cli_package_writes_zip_and_prints_steps(tmp_path, monkeypatch):
     monkeypatch.setattr(sp, "reveal_in_file_manager", lambda p: False)
     result = CliRunner().invoke(main_app, ["skill", "package", "--output", str(tmp_path)])
     assert result.exit_code == 0, result.output
-    assert (tmp_path / "nlm-skill.zip").exists()
+    assert (tmp_path / sp.zip_filename()).exists()
     assert "Customize" in result.output
 
 
@@ -169,7 +172,7 @@ def test_skill_update_with_package_flag_rebuilds_and_records_zip(tmp_path, monke
     monkeypatch.setattr(skill_cmd, "check_install_status", lambda t, lvl: (False, None))
     result = CliRunner().invoke(main_app, ["skill", "update", "--package"])
     assert result.exit_code == 0, result.output
-    assert (tmp_path / "nlm-skill.zip").is_file()
+    assert (tmp_path / sp.zip_filename()).is_file()
     state = sp.get_packaged_skill_state()
     assert state is not None
     assert state["version"] == __version__

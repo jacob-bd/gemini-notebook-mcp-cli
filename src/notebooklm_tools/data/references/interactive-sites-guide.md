@@ -50,9 +50,10 @@ Structure `focus_prompt` with clear Markdown headings so Web Craft nails every l
 
 1. **Title, Concept, Audience & Sensory Polish**
    - Give the app a crisp, evocative title, name the exact audience/level, and describe the aesthetic world, tactile hover/click feedback, micro-animations, and (where appropriate for games/learning) **dynamic synthesized Web Audio API sound effects** (with a Mute/Unmute toggle) and **celebratory confetti or badge animations** on victory.
-2. **Core Content Pillars & Source Anchors**
+2. **Core Content Pillars & Source Provenance Mapping**
    - List the exact themes, categories, entities, formulas, milestones, or comparison axes discovered during Stage 1 recon.
    - **Rule:** Name every concept/group/figure that *must* appear so nothing critical gets dropped, **without** pasting raw walls of source prose (Web Craft reads the notebook's sources directly).
+   - **In-app citation drawer (high-trust pattern):** Because Interactive Sites do not render NotebookLM's native inline citation chips, for research dashboards, study apps, and executive dossiers explicitly request a compact **Source Citation Drawer or Tooltip** that maps each metric, claim, or quiz rationale back to the originating source title/section.
 3. **Interactive Mechanics & State Management (3–5 Deep Mechanics)**
    - Specify exact layouts, user flows, and state transitions rather than vague `"make it interactive"`:
      - *Grid/Board Games:* shuffled 4×4 grid, max 4 selected with glow/elevation, Solved Category Banners that animate & merge with rationale, `"One away..."` shake animation, 4-mistake tracker, floating controls (*Deselect All*, *Shuffle*, *Mute Audio*).
@@ -188,4 +189,5 @@ After downloading the `.html` (`download_artifact(notebook_id, artifact_type="si
 |---|---|
 | **Research → Interactive App** | `research_start(deep)` → import clean sources → Stage 1 recon → guided consultation → `studio_create(site)` → `download_artifact(site, wait=True)` → QA |
 | **Messy Sources → Clean App** | `notebook_query` to synthesize/reconcile → `source_add(text)` clean synthesis → scope `source_ids` → `studio_create(site)` |
+| **Blueprint-First Complex App** | `notebook_query` to extract a verified JSON data schema + component blueprint → save via `chat_save_to_note` or `source_add(text)` → scope `source_ids` to blueprint + core sources → `studio_create(site)` |
 | **Full Learning Package** | `studio_create(report, Interactive)` + `studio_create(site)` (Connections game or Kids Adventure) + `studio_create(audio)` → `download_all_artifacts` |

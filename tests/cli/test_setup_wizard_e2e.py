@@ -163,19 +163,20 @@ def test_already_connected_tools_are_shown_but_not_selectable(sandbox, run):
     assert "Cursor" in w.pointed(CONNECT)
 
 
-def test_enter_with_nothing_ticked_connects_nothing(sandbox, run):
+def test_enter_with_nothing_ticked_selects_highlighted_tool(sandbox, run):
     sandbox.install_codex()
     w = run()
     w.choose(MENU, "Add the MCP")
     w.expect(CONNECT)
     w.settle()
+    # Pressing Enter on a highlighted row selects that single tool without Space.
     w.send(ENTER)
-    w.expect("No tools selected")
-    w.expect(r"Add the skill\? \(recommended\)")
+    w.expect("Connection Results")
+    w.expect("Connection added. Also add the skill")
     w.send("n")
     w.expect(MENU)
     assert w.quit() == 0
-    assert sandbox.codex_toml == ""
+    assert "[mcp_servers.gemini-notebook-mcp]" in sandbox.codex_toml
 
 
 def test_failed_connection_is_reported_honestly(sandbox, run):
@@ -687,11 +688,27 @@ def test_skill_upload_row_creates_zip_and_explains_upload(sandbox, run):
     w.expect("Customize → Skills → Add")
     w.expect(MENU)
     assert w.quit() == 0
-    zip_path = sandbox.home / "Downloads" / "nlm-skill.zip"
+    zip_path = sandbox.home / "Downloads" / f"nlm-skill-v{__version__}.zip"
     with zipfile.ZipFile(zip_path) as zf:
         assert "nlm-skill/SKILL.md" in zf.namelist()
     assert any(c.startswith("open -R") for c in sandbox.shim_calls)
     assert not (sandbox.home / ".claude/skills/nlm-skill").exists()  # not ticked
+
+
+def test_skill_picker_enter_selects_highlighted_claude_upload(sandbox, run):
+    sandbox.install_claude_code()
+    (sandbox.home / "Downloads").mkdir()
+    w = run()
+    w.choose(MENU, "Add the skill")
+    _skill_scope(w)
+    # Arrow down to Claude Desktop / claude.ai and press Enter WITHOUT pressing Space.
+    w.choose(SKILL_PICK, "Claude Desktop / claude.ai")
+    w.expect("Claude Desktop / claude.ai")
+    w.expect("Customize → Skills → Add")
+    w.expect(MENU)
+    assert w.quit() == 0
+    assert (sandbox.home / "Downloads" / f"nlm-skill-v{__version__}.zip").exists()
+    assert not (sandbox.home / ".claude/skills/nlm-skill").exists()
 
 
 def test_upload_row_with_project_scope_still_goes_to_downloads(sandbox, run):
@@ -704,7 +721,7 @@ def test_upload_row_with_project_scope_still_goes_to_downloads(sandbox, run):
     w.expect("Customize → Skills → Add")
     w.expect(MENU)
     assert w.quit() == 0
-    assert (sandbox.home / "Downloads" / "nlm-skill.zip").exists()
+    assert (sandbox.home / "Downloads" / f"nlm-skill-v{__version__}.zip").exists()
     assert (sandbox.project / ".claude/skills/nlm-skill/SKILL.md").exists()
 
 

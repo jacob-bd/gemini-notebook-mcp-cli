@@ -21,9 +21,7 @@ def test_zip_layout_and_contents(tmp_path):
         names = zf.namelist()
         assert all(n.startswith("nlm-skill/") for n in names)
         assert "nlm-skill/SKILL.md" in names
-        refs = {
-            n for n in names if n.startswith("nlm-skill/references/") and not n.endswith("/")
-        }
+        refs = {n for n in names if n.startswith("nlm-skill/references/") and not n.endswith("/")}
         assert refs == {
             f"nlm-skill/references/{f}"
             for f in (

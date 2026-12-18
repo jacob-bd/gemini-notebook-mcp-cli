@@ -1284,7 +1284,7 @@ nlm skill install <tool> [--level user|project]
 nlm skill update [tool]
 nlm skill uninstall <tool>
 nlm skill show
-nlm skill package [--output DIR]   # Zip for Claude Desktop / claude.ai skill upload
+nlm skill package [--output DIR]   # Zip for Claude Desktop / claude.ai / Gemini app skill upload
 
 nlm doctor
 nlm doctor --verbose
@@ -1305,7 +1305,7 @@ the global profile. The optional skill defaults to **All projects (user level)**
 and can target **This folder (project level)**. Skill updates skip equal or
 newer versions and ask before replacing older or unversioned installs; existing
 skill directories are backed up before replacement or removal. `nlm skill
-package` writes `nlm-skill-v<version>.zip` for Claude Desktop Chat/Cowork and claude.ai
+package` writes `nlm-skill-v<version>.zip` for Claude Desktop Chat/Cowork, claude.ai, and Gemini app
 (Customize → Skills → Add); re-upload it after updating `nlm`.
 
 Verb-first aliases are also available for common operations, including

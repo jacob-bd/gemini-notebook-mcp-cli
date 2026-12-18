@@ -35,7 +35,7 @@ If you have never used `notebooklm-mcp-cli` before, the path is:
    optional skill for all projects or the current folder. Use **Show my tools'
    status** to check what is connected, and **Copy MCP setup for a tool not
    listed** for a client without a built-in installer. For Claude Desktop's
-   Chat and Cowork tabs (and claude.ai), tick **Claude Desktop / claude.ai** in
+   Chat and Cowork tabs, claude.ai, and the Gemini app, select **Claude Desktop / claude.ai / Gemini app** in
    **Add the skill** to get a versioned upload file (`~/Downloads/nlm-skill-v<version>.zip`).
 4. **Verify** — restart your agent and call `notebook_list` (MCP) or
    `nlm notebook list` (CLI). If you see your existing notebooks, you are

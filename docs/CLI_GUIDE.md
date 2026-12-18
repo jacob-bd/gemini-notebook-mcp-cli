@@ -375,7 +375,7 @@ nlm skill install cursor                 # Install for Cursor AI
 nlm skill install <tool> --level project # Install at project level
 nlm skill uninstall <tool>               # Remove skill
 nlm skill show                           # View skill content
-nlm skill package                        # ~/Downloads/nlm-skill-v<version>.zip for Claude Desktop / claude.ai upload
+nlm skill package                        # ~/Downloads/nlm-skill-v<version>.zip for Claude Desktop / claude.ai / Gemini app upload
 nlm skill package --output DIR           # Save the zip somewhere else
 
 # Verb-first alternatives
@@ -452,7 +452,7 @@ ticking one renames it to `gemini-notebook-mcp` and keeps its other settings.
 The wizard defaults MCP setup to the supported app/user-level location.
 Its skill step defaults to **All my projects (user level)** and offers
 **Just this folder (project level)**; it pre-ticks tools you just connected and
-available upgrades, and offers a **Claude Desktop / claude.ai** upload file. The Codex CLI and ChatGPT desktop app share
+available upgrades, and offers a **Claude Desktop / claude.ai / Gemini app** upload file. The Codex CLI and ChatGPT desktop app share
 their MCP configuration; selecting this target makes the server available to
 both on that host. For GitHub Copilot, the wizard targets the VS Code user
 profile, while the direct command without `--scope user` targets the current

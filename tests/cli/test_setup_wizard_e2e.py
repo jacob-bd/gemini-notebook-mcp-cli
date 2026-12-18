@@ -672,7 +672,7 @@ def test_failed_claude_code_rename_keeps_old_entry_and_says_failed(sandbox, run)
     assert "notebooklm-mcp" in sandbox.claude_json["mcpServers"]
 
 
-# --- Claude Desktop / claude.ai upload file -----------------------------------------
+# --- Claude Desktop / claude.ai / Gemini app upload file -----------------------------
 
 
 def test_skill_upload_row_creates_zip_and_explains_upload(sandbox, run):
@@ -682,9 +682,9 @@ def test_skill_upload_row_creates_zip_and_explains_upload(sandbox, run):
     w.choose(MENU, "Add the skill")
     _skill_scope(w)
     rows = "\n".join(w.choice_lines(SKILL_PICK))
-    assert "Claude Desktop / claude.ai" in rows
+    assert "Claude Desktop / claude.ai / Gemini app" in rows
     assert not any("Claude Desktop" in r for r in w.ticked(SKILL_PICK))
-    w.pick(SKILL_PICK, "Claude Desktop / claude.ai")
+    w.pick(SKILL_PICK, "Claude Desktop / claude.ai / Gemini app")
     w.expect("Customize → Skills → Add")
     w.expect(MENU)
     assert w.quit() == 0
@@ -701,9 +701,9 @@ def test_skill_picker_enter_selects_highlighted_claude_upload(sandbox, run):
     w = run()
     w.choose(MENU, "Add the skill")
     _skill_scope(w)
-    # Arrow down to Claude Desktop / claude.ai and press Enter WITHOUT pressing Space.
-    w.choose(SKILL_PICK, "Claude Desktop / claude.ai")
-    w.expect("Claude Desktop / claude.ai")
+    # Arrow down to Claude Desktop / claude.ai / Gemini app and press Enter WITHOUT pressing Space.
+    w.choose(SKILL_PICK, "Claude Desktop / claude.ai / Gemini app")
+    w.expect("Claude Desktop / claude.ai / Gemini app")
     w.expect("Customize → Skills → Add")
     w.expect(MENU)
     assert w.quit() == 0
@@ -717,7 +717,7 @@ def test_upload_row_with_project_scope_still_goes_to_downloads(sandbox, run):
     w = run()
     w.choose(MENU, "Add the skill")
     _skill_scope(w, "Just this folder")
-    w.pick(SKILL_PICK, "Claude Code", "Claude Desktop / claude.ai")
+    w.pick(SKILL_PICK, "Claude Code", "Claude Desktop / claude.ai / Gemini app")
     w.expect("Customize → Skills → Add")
     w.expect(MENU)
     assert w.quit() == 0

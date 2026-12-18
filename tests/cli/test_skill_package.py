@@ -21,7 +21,9 @@ def test_zip_layout_and_contents(tmp_path):
         names = zf.namelist()
         assert all(n.startswith("nlm-skill/") for n in names)
         assert "nlm-skill/SKILL.md" in names
-        refs = {n for n in names if n.startswith("nlm-skill/references/")}
+        refs = {
+            n for n in names if n.startswith("nlm-skill/references/") and not n.endswith("/")
+        }
         assert refs == {
             f"nlm-skill/references/{f}"
             for f in (
@@ -187,4 +189,24 @@ def test_skill_list_mentions_claude_upload_split(tmp_path, monkeypatch):
     result = CliRunner().invoke(main_app, ["skill", "list"])
     assert result.exit_code == 0, result.output
     assert "Claude Desktop Chat/Cowork" in result.output
+    assert "Gemini app" in result.output
     assert "nlm skill package" in result.output
+
+
+def test_universal_skill_zip_compatibility_guards(tmp_path):
+    """Guard against Gemini saveSkill / SkillFolderValidator regressions."""
+    import stat
+
+    zip_path = sp.build_skill_zip(tmp_path)
+    with zipfile.ZipFile(zip_path) as zf:
+        skill_info = zf.getinfo("nlm-skill/SKILL.md")
+        assert (skill_info.external_attr >> 16) == (stat.S_IFREG | 0o644)
+        assert zf.getinfo("nlm-skill/").external_attr >> 16 == (stat.S_IFDIR | 0o755)
+        skill_text = zf.read("nlm-skill/SKILL.md").decode("utf-8")
+
+    fm = _frontmatter(skill_text)
+    assert len(fm["description"]) <= 250
+    assert "`" not in fm["description"]
+    assert "https://..." not in skill_text
+    assert "https://youtube.com/..." not in skill_text
+    assert "````" not in skill_text

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.3] - 2026-12-18
+
+### Fixed
+
+- **Universal skill zip compatibility for Gemini app and Claude:** Fixed two validation failures that caused the Gemini Mac app to reject `nlm-skill-v<version>.zip` (`SkillValidationError code=4` and `saveSkill() INVALID_ARGUMENT code=3`) while keeping full compatibility with Claude Desktop and claude.ai:
+  - Shortened the `SKILL.md` frontmatter description to a clean 211-character plain-text summary (no backticks or nested quotes).
+  - Replaced six invalid `https://...` / `https://youtube.com/...` placeholder URLs in `SKILL.md` with valid example URLs (`https://example.com/page` and `https://www.youtube.com/watch?v=VIDEO_ID`).
+  - Fixed a stray 4-backtick code fence around CLI Authentication in `SKILL.md`.
+  - Wrote explicit Unix directory (`0755`) and regular-file (`0644`) zip entry metadata in `nlm skill package` (and set `0644` permissions on the generated zip archive).
+
+### Changed
+
+- **Unified Claude + Gemini upload option in `nlm setup` and docs:** Renamed the single upload-zip row from **Claude Desktop / claude.ai** to **Claude Desktop / claude.ai / Gemini app** across `nlm setup`, `nlm skill list/update/package`, upload instructions, `README.md`, and guides — one `nlm-skill-v<version>.zip` works for all three.
+
 ## [0.20.2] - 2026-12-18
 
 ### Changed

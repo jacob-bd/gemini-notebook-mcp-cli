@@ -794,7 +794,7 @@ def test_skill_rows_always_offer_upload_row_unticked():
     rows = setup_wizard.with_upload_row([])
     assert rows[-1].value == setup_wizard.UPLOAD_ROW_VALUE
     assert rows[-1].checked is False
-    assert "Claude Desktop / claude.ai" in rows[-1].label
+    assert "Claude Desktop / claude.ai / Gemini app" in rows[-1].label
 
 
 def test_claude_desktop_profiles_are_separate_wizard_rows(monkeypatch, tmp_path):
@@ -898,7 +898,7 @@ def test_results_summary_formats_skill_statuses_and_upload_label(capsys):
     assert "✓ installed" in out
     assert "✓ updated" in out
     assert "✓ up to date" in out
-    assert "Claude Desktop / claude.ai" in out
+    assert "Claude Desktop / claude.ai / Gemini app" in out
     assert "claude-desktop-upload" not in out
 
 

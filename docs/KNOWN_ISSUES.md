@@ -176,8 +176,8 @@ the normal Claude Desktop connection.)
 ### Fix
 
 1. Run `nlm skill package` (or `nlm setup` → **Add the skill to my tools/agents**
-   → select **Claude Desktop / claude.ai**). It saves `~/Downloads/nlm-skill-v<version>.zip`.
-2. In Claude Desktop or claude.ai open **Customize → Skills → Add**, pick the
+   → select **Claude Desktop / claude.ai / Gemini app**). It saves `~/Downloads/nlm-skill-v<version>.zip`.
+2. In Claude Desktop, claude.ai, or the Gemini app open **Customize → Skills → Add**, pick the
    file, and turn the skill on.
 3. After updating `nlm`, repeat both steps — `nlm setup` can't see skills
    uploaded to your account, so it can't flag an outdated copy.

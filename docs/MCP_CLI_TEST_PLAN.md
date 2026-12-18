@@ -1374,10 +1374,10 @@ terminal (not an agent's shell — it refuses non-interactive sessions).
 
 **Expected:**
 - No "Add the skill?" question — it opens on "Where should the skill live?".
-- The picker includes **Claude Desktop / claude.ai · creates a file to upload**,
+- The picker includes **Claude Desktop / claude.ai / Gemini app · creates a file to upload**,
   not pre-ticked. Ticking it saves `~/Downloads/nlm-skill.zip`, reveals it in
   Finder, and shows the upload steps last.
-- Upload via Claude Desktop **Customize → Skills → Add**: accepted; the skill
+- Upload via Claude Desktop, claude.ai, or Gemini app **Customize → Skills → Add**: accepted; the skill
   appears on the Skills page and loads in Chat and Cowork.
 
 ### Test 14.4 - Remove and copy setup

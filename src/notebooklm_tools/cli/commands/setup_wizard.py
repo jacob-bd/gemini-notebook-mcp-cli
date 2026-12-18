@@ -356,8 +356,9 @@ def run_add(selected: list[str]) -> list[SetupResult]:
     return results
 
 
+UPLOAD_ROW_LABEL = "Claude Desktop / claude.ai / Gemini app"
 _RESULT_TARGET_LABELS = {
-    "claude-desktop-upload": "Claude Desktop / claude.ai",
+    "claude-desktop-upload": UPLOAD_ROW_LABEL,
 }
 
 
@@ -414,7 +415,7 @@ def _print_claude_desktop_next_steps(results: list[SetupResult]) -> None:
 
 
 def _packaged_skill_version_state() -> dict:
-    """Return version + upgrade state for the Claude Desktop / claude.ai upload zip."""
+    """Return version + upgrade state for the Claude / Gemini upload zip."""
     from packaging.version import InvalidVersion, Version
 
     from notebooklm_tools import __version__
@@ -518,7 +519,7 @@ def _flow_status() -> int:
         console.print('[dim]⚠ = pick "Add the MCP to my tools/agents" to fix it.[/dim]')
     if any("zip" in r["skill"] for r in rows):
         console.print(
-            '[dim]Claude Desktop / claude.ai skills are uploaded as a zip via "Add the skill to my tools/agents".[/dim]'
+            f'[dim]{UPLOAD_ROW_LABEL} skills are uploaded as a zip via "Add the skill to my tools/agents".[/dim]'
         )
     return 0
 
@@ -819,7 +820,7 @@ UPLOAD_ROW_VALUE = "claude-desktop-upload"
 
 
 def with_upload_row(rows: list[PickerRow]) -> list[PickerRow]:
-    """Append the always-offered, never pre-ticked Claude Desktop / claude.ai row."""
+    """Append the always-offered, never pre-ticked Claude / Gemini upload row."""
     state = _packaged_skill_version_state()
     if not state["installed"]:
         note = "· creates a file to upload"
@@ -829,7 +830,7 @@ def with_upload_row(rows: list[PickerRow]) -> list[PickerRow]:
         note = f"· v{state['version']} zip created · rebuild"
     return [
         *rows,
-        PickerRow(None, "Claude Desktop / claude.ai", UPLOAD_ROW_VALUE, note=note),
+        PickerRow(None, UPLOAD_ROW_LABEL, UPLOAD_ROW_VALUE, note=note),
     ]
 
 
@@ -853,7 +854,7 @@ def _show_upload_steps(zip_path: Path) -> None:
     console.print(
         Panel(
             "\n".join(sp.upload_instructions(zip_path)),
-            title="Claude Desktop / claude.ai",
+            title=UPLOAD_ROW_LABEL,
             border_style="cyan",
         )
     )

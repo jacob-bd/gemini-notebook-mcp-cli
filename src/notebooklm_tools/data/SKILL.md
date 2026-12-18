@@ -1,7 +1,7 @@
 ---
 name: nlm-skill
-version: "0.20.2"
-description: 'Expert guide for the Gemini Notebook (formerly Google NotebookLM) CLI (`nlm`) and MCP server - interfaces for Gemini Notebook. Use this skill when users want to interact with Gemini Notebook programmatically, including: creating/managing notebooks, checking plan usage and quota windows, adding sources (URLs, YouTube, text, Google Drive), generating content (podcasts, immersive audio shows, reports, interactive reports, interactive sites/web apps, quizzes, flashcards, mind maps, slides, infographics, comics, videos, data tables), conducting research, chatting with sources, or automating Gemini Notebook workflows. Triggers on mentions of "nlm", "notebooklm", "Gemini Notebook", "plan usage", "quota", "podcast generation", "audio overview", "immersive audio", "immersive overview", "immersive show", "comic", "interactive site", "interactive app", "make me a site", "web app", "interactive report", "lesson report", "refactor document", "critique draft", or any Gemini Notebook-related automation task.'
+version: "0.20.3"
+description: Expert guide for Gemini Notebook (formerly NotebookLM) via nlm CLI and MCP server. Use for notebooks, sources, research, cited chat, and Studio artifacts like podcasts, immersive audio, comics, video, and sites.
 ---
 
 # Gemini Notebook CLI & MCP Expert
@@ -84,8 +84,8 @@ User wants to...
 │   └─► nlm login → nlm notebook create "Title"
 │
 ├─► Add content to a notebook
-│   ├─► From a URL/webpage → nlm source add <nb-id> --url "https://..."
-│   ├─► From YouTube → nlm source add <nb-id> --url "https://youtube.com/..."
+│   ├─► From a URL/webpage → nlm source add <nb-id> --url "https://example.com/page"
+│   ├─► From YouTube → nlm source add <nb-id> --url "https://www.youtube.com/watch?v=VIDEO_ID"
 │   ├─► From pasted text → nlm source add <nb-id> --text "content" --title "Title"
 │   ├─► From Google Drive → nlm source add <nb-id> --drive <doc-id> --type doc
 │   └─► Discover new sources → nlm research start "query" --notebook-id <nb-id>
@@ -161,8 +161,6 @@ Or manually save cookies via MCP (fallback):
 mcp__gemini-notebook-mcp__save_auth_tokens(cookies="<cookie_header>")
 ```
 
-````
-
 #### CLI Authentication
 
 ```bash
@@ -184,7 +182,7 @@ nlm auth storage set file           # Decrypt credentials back to plain files (d
 nlm auth storage resolve file       # Resolve conflict: keep plain files, discard encrypted
 nlm auth storage resolve protected  # Resolve conflict: keep encrypted, discard plain files
 nlm auth storage relocate           # Re-bind credentials after moving storage directory
-````
+```
 
 > **Agent Note**: Document and support `nlm auth storage` when diagnosing auth issues or when requested by the user, but do not proactively nag or prompt users to switch storage modes.
 
@@ -352,8 +350,8 @@ require `confirm=True`; `reorganize(unlabeled_only=True)` does not.
 
 ```bash
 # Adding sources
-nlm source add <nb-id> --url "https://..."           # Web page
-nlm source add <nb-id> --url "https://youtube.com/..." # YouTube video
+nlm source add <nb-id> --url "https://example.com/page"           # Web page
+nlm source add <nb-id> --url "https://www.youtube.com/watch?v=VIDEO_ID" # YouTube video
 nlm source add <nb-id> --text "content" --title "X"  # Pasted text
 nlm source add <nb-id> --drive <doc-id>              # Defaults to Drive doc
 nlm source add <nb-id> --drive <doc-id> --type slides # Explicit type
@@ -1081,7 +1079,7 @@ nlm skill update                            # Update all outdated skills
 nlm skill update <tool>                     # Update specific skill (e.g., claude-code)
 nlm skill install <tool>                    # Install skill
 nlm skill uninstall <tool>                  # Uninstall skill
-nlm skill package                           # ~/Downloads/nlm-skill-v<version>.zip for Claude Desktop / claude.ai
+nlm skill package                           # ~/Downloads/nlm-skill-v<version>.zip for Claude Desktop / claude.ai / Gemini app
 ```
 
 Claude Desktop's Chat and Cowork tabs (and claude.ai) only load skills uploaded
@@ -1125,7 +1123,7 @@ batch(action="studio", artifact_type="audio", tags="research", confirm=True)
 nlm batch query "What are the key takeaways?" --notebooks "id1,id2"
 nlm batch query "Summarize" --tags "ai,research"      # Query by tag
 nlm batch query "Summarize" --all                      # Query ALL notebooks
-nlm batch add-source "https://..." --notebooks "id1,id2"
+nlm batch add-source "https://example.com/page" --notebooks "id1,id2"
 nlm batch create "Project A, Project B, Project C"     # Create multiple
 nlm batch delete --notebooks "id1,id2" --confirm       # Delete multiple
 nlm batch studio audio --tags "research"                   # Generate across notebooks
@@ -1159,15 +1157,15 @@ Define and execute multi-step notebook workflows. Three built-in pipelines plus 
 
 ```python
 pipeline(action="list")  # List available pipelines
-pipeline(action="run", notebook_id="...", pipeline_name="ingest-and-podcast", input_url="https://...")
+pipeline(action="run", notebook_id="...", pipeline_name="ingest-and-podcast", input_url="https://example.com/page")
 ```
 
 #### CLI Commands
 
 ```bash
 nlm pipeline list                                         # List available pipelines
-nlm pipeline run ingest-and-podcast --notebook <id> --input-url "https://..."
-nlm pipeline run research-and-report --notebook <id> --input-url "https://..."
+nlm pipeline run ingest-and-podcast --notebook <id> --input-url "https://example.com/page"
+nlm pipeline run research-and-report --notebook <id> --input-url "https://example.com/page"
 nlm pipeline run multi-format --notebook <id>             # Audio + report + flashcards
 nlm pipeline create my-pipeline --file pipeline.yaml
 ```

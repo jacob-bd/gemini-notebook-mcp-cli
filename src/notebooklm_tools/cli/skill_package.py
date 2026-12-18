@@ -1,8 +1,8 @@
-"""Package the Gemini Notebook skill as a zip for Claude's skill upload.
+"""Package the Gemini Notebook skill as a zip for Claude and Gemini skill uploads.
 
-Claude Desktop (Chat, Cowork) and claude.ai load skills uploaded to the user's
-account (Customize > Skills > Add), not the local ~/.claude/skills folder. This
-builds that upload file from the packaged data files.
+Claude Desktop (Chat, Cowork), claude.ai, and the Gemini app / web load skills
+uploaded to the user's account (Customize > Skills > Add), not local skill
+folders. This builds one universal upload file from the packaged data files.
 """
 
 import json
@@ -10,6 +10,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import zipfile
@@ -78,6 +79,22 @@ def validate_frontmatter(skill_md: str, folder_name: str) -> None:
         raise ValueError(f"Skill description is {len(description)} chars (max {MAX_DESCRIPTION})")
 
 
+def _add_zip_dir(zf: zipfile.ZipFile, arcname: str) -> None:
+    zi = zipfile.ZipInfo(arcname.rstrip("/") + "/", date_time=(2026, 1, 1, 0, 0, 0))
+    zi.create_system = 3  # Unix
+    zi.external_attr = (stat.S_IFDIR | 0o755) << 16
+    zi.compress_type = zipfile.ZIP_STORED
+    zf.writestr(zi, b"")
+
+
+def _add_zip_file(zf: zipfile.ZipFile, arcname: str, data: bytes) -> None:
+    zi = zipfile.ZipInfo(arcname, date_time=(2026, 1, 1, 0, 0, 0))
+    zi.create_system = 3  # Unix
+    zi.external_attr = (stat.S_IFREG | 0o644) << 16
+    zi.compress_type = zipfile.ZIP_DEFLATED
+    zf.writestr(zi, data)
+
+
 def build_skill_zip(output_dir: Path, data_dir: Path | None = None) -> Path:
     """Build <output_dir>/nlm-skill-v<version>.zip; replaces an existing one atomically."""
     data_dir = data_dir or _data_dir()
@@ -90,9 +107,12 @@ def build_skill_zip(output_dir: Path, data_dir: Path | None = None) -> Path:
     os.close(fd)
     try:
         with zipfile.ZipFile(tmp_name, "w", zipfile.ZIP_DEFLATED) as zf:
-            zf.writestr(f"{SKILL_NAME}/SKILL.md", skill_md)
+            _add_zip_dir(zf, SKILL_NAME)
+            _add_zip_file(zf, f"{SKILL_NAME}/SKILL.md", skill_md.encode("utf-8"))
+            _add_zip_dir(zf, f"{SKILL_NAME}/references")
             for ref in sorted((data_dir / "references").glob("*.md")):
-                zf.write(ref, f"{SKILL_NAME}/references/{ref.name}")
+                _add_zip_file(zf, f"{SKILL_NAME}/references/{ref.name}", ref.read_bytes())
+        os.chmod(tmp_name, 0o644)
         os.replace(tmp_name, target)
     except BaseException:
         Path(tmp_name).unlink(missing_ok=True)
@@ -158,7 +178,7 @@ def default_output_dir() -> Path:
 def upload_instructions(zip_path: Path) -> list[str]:
     return [
         f"Saved: {zip_path}",
-        "To add it: open Claude Desktop (or claude.ai) → Customize → Skills → Add →",
+        "To add it: open Claude Desktop / claude.ai or the Gemini app → Customize → Skills → Add →",
         "pick this file → turn the skill on.",
         "After updating nlm, re-upload the new file to get the latest skill.",
     ]

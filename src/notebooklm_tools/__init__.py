@@ -6,7 +6,7 @@ from typing import Any
 
 import notebooklm_tools.utils.env_sanitize as _env_sanitize  # noqa: F401
 
-__version__ = "0.20.3"
+__version__ = "0.21.0"
 
 __all__ = ["NotebookLMClient", "__version__"]
 

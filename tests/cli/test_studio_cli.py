@@ -618,3 +618,32 @@ def test_site_create_cli_forwards_focus_and_language(runner, cmd):
         "language": "es",
         "focus_prompt": "Build a colorful kids Tetris lab",
     }
+
+
+@pytest.mark.parametrize("cmd", [["site", "create"], ["create", "site"]])
+def test_site_create_cli_allows_omitting_focus(runner, cmd):
+    client = MagicMock()
+    alias_patch, client_patch = _comic_patches(client)
+
+    with (
+        alias_patch,
+        client_patch,
+        patch(
+            "notebooklm_tools.cli.commands.studio.studio_service.create_artifact",
+            return_value={
+                "artifact_type": "site",
+                "artifact_id": "site-auto",
+                "status": "queued",
+                "message": "Site generation started.",
+            },
+        ) as create_mock,
+    ):
+        result = runner.invoke(main_app, [*cmd, "nb-1", "-y"])
+
+    assert result.exit_code == 0, result.output
+    assert create_mock.call_args.args[1:] == ("nb-1", "site")
+    assert create_mock.call_args.kwargs == {
+        "source_ids": None,
+        "language": "en",
+        "focus_prompt": "",
+    }

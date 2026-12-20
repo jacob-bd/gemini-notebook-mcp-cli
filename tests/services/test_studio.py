@@ -1135,9 +1135,26 @@ class TestCreateSiteService:
         assert result["artifact_type"] == "site"
         assert result["status"] == "queued"
 
-    def test_create_site_requires_focus_prompt(self, mock_client):
-        with pytest.raises(ValidationError, match="focus_prompt is required for site"):
-            create_artifact(mock_client, "nb-1", "site", focus_prompt="   ")
+    def test_create_site_allows_empty_focus_prompt(self, mock_client):
+        mock_client.get_notebook_sources_with_types.return_value = [{"id": "src-1"}]
+        mock_client.create_site.return_value = {
+            "artifact_id": "site-auto",
+            "status": "queued",
+            "type": "site",
+            "language": "en",
+        }
+
+        result = create_artifact(mock_client, "nb-1", "site", focus_prompt="   ")
+
+        mock_client.create_site.assert_called_once_with(
+            "nb-1",
+            source_ids=["src-1"],
+            language="en",
+            focus_prompt="",
+        )
+        assert result["artifact_id"] == "site-auto"
+        assert result["artifact_type"] == "site"
+        assert result["status"] == "queued"
 
     def test_create_site_accepts_custom_prompt_fallback(self, mock_client):
         mock_client.create_site.return_value = {
@@ -1226,6 +1243,43 @@ class TestCreateSiteService:
                 [{"slide": 1, "instruction": "Change theme"}],
                 notebook_id="nb-1",
             )
+
+    def test_get_studio_status_surfaces_site_details_and_strips_when_lean(self, mock_client):
+        mock_client.poll_studio_status.return_value = [
+            {
+                "artifact_id": "site-1",
+                "type": "site",
+                "title": "Arcade Lab",
+                "status": "completed",
+                "custom_instructions": "Build an interactive arcade",
+                "source_ids": ["src-1", "src-2"],
+                "site_language": "es-419",
+                "download_filename": "Arcade_Lab.html",
+                "mime_type": "text/html",
+            }
+        ]
+        mock_client.list_mind_maps.return_value = []
+
+        detailed = get_studio_status(mock_client, "nb-1", include_details=True)
+        site = detailed["artifacts"][0]
+        assert site["site_language"] == "es-419"
+        assert site["custom_instructions"] == "Build an interactive arcade"
+        assert site["source_ids"] == ["src-1", "src-2"]
+        assert site["download_filename"] == "Arcade_Lab.html"
+        assert site["mime_type"] == "text/html"
+        assert site["artifact_url"].endswith("/notebook/nb-1/artifact/site-1")
+
+        lean = get_studio_status(mock_client, "nb-1", include_details=False)
+        lean_site = lean["artifacts"][0]
+        for field in (
+            "site_language",
+            "custom_instructions",
+            "source_ids",
+            "download_filename",
+            "mime_type",
+            "artifact_url",
+        ):
+            assert field not in lean_site
 
 
 def test_get_studio_status_exposes_pages_only_when_include_details_is_true(mock_client):

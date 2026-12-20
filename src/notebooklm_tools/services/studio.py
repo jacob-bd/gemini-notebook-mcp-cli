@@ -24,6 +24,7 @@ from notebooklm_tools.core.errors import ResourceExhaustedError, RPCDriftError, 
 
 from ._compat import TypedDict
 from .errors import ServiceError, ValidationError
+from .sharing import artifact_share_url
 
 if TYPE_CHECKING:
     from notebooklm_tools.core.client import NotebookLMClient
@@ -145,6 +146,7 @@ class ArtifactInfo(TypedDict, total=False):
     elapsed_seconds: int | None
     download_filename: str | None
     mime_type: str | None
+    site_language: str | None
     url: str | None
     custom_instructions: str | None
     visual_style_prompt: str | None
@@ -645,13 +647,7 @@ def create_artifact(
         )
 
     if artifact_type == "site":
-        effective_prompt = focus_prompt.strip() or custom_prompt.strip()
-        if not effective_prompt:
-            raise ValidationError(
-                "focus_prompt is required for site — describe the interactive site, audience, "
-                "interactive widgets, and visual direction."
-            )
-        focus_prompt = effective_prompt
+        focus_prompt = focus_prompt.strip() or custom_prompt.strip()
 
     if artifact_type == "video":
         # Cinematic/Short formats: --style-prompt maps to custom_instructions (same as
@@ -1206,6 +1202,9 @@ def get_studio_status(
             "mime_type": raw_artifact.get("mime_type")
             if isinstance(raw_artifact.get("mime_type"), str)
             else None,
+            "site_language": raw_artifact.get("site_language").strip() or None
+            if isinstance(raw_artifact.get("site_language"), str)
+            else None,
             # Surface a failure signal so callers stop polling and act. The raw
             # gRPC payload carries no error string, so prefer any real key if a
             # future API exposes one, else synthesize a reason for failed
@@ -1312,11 +1311,7 @@ def get_studio_status(
         raw_artifact_id = raw_artifact.get("artifact_id")
         if isinstance(raw_artifact_id, str):
             artifact["artifact_id"] = raw_artifact_id
-            from .notebooks import notebook_url as _notebook_url
-
-            artifact["artifact_url"] = (
-                f"{_notebook_url(client, notebook_id)}/artifact/{raw_artifact_id}"
-            )
+            artifact["artifact_url"] = artifact_share_url(client, notebook_id, raw_artifact_id)
         artifacts.append(artifact)
 
     # Also fetch mind maps

@@ -171,8 +171,9 @@ nlm infographic create <notebook> --orientation landscape --style professional -
 nlm comic create <notebook> --style watercolor --length medium --orientation portrait --confirm
 nlm comic create <notebook> --style fantasy --length one_page --focus "Time travel heist" --confirm
 
-# Interactive site / HTML web app (takes 2-5 minutes; cannot be edited in place)
-nlm site create <notebook> --focus "Detailed creative UX brief..." --confirm
+# Sites (native Studio tile; takes 2-5 min; --focus is optional; no in-place edit)
+nlm site create <notebook> --confirm                                           # Auto-designed site
+nlm site create <notebook> --focus "Detailed creative UX brief..." --confirm   # Custom interactive app
 nlm create site <notebook> --focus "Detailed creative UX brief..." --language es --confirm
 nlm data-table create <notebook> "Sales by region" --confirm
 ```
@@ -208,7 +209,7 @@ nlm download data-table <notebook> --id <artifact-id> --output data.csv
 nlm download quiz <notebook> --id <artifact-id> --format html --output quiz.html
 nlm download flashcards <notebook> --id <artifact-id> --format markdown --output cards.md
 
-# Download every completed artifact into a per-notebook folder
+# Download every completed artifact into a per-notebook folder (Sites export as .html)
 nlm download all <notebook> --output-dir ./exports
 nlm download all --all-notebooks --output-dir ./exports --skip-existing
 ```
@@ -244,13 +245,15 @@ nlm research import <notebook> <task-id> --timeout 600     # Custom timeout (def
 nlm research import <notebook> <task-id> --cited-only      # Import cited deep research sources
 ```
 
-### Studio Status
+### Studio Status & Rename
 
 ```bash
-nlm studio status <notebook>           # Check artifact generation status
-nlm studio status <notebook> --artifact-id <id>  # Poll one artifact
+nlm studio status <notebook>                          # Check artifact generation status
+nlm studio status <notebook> --artifact-id <id>       # Poll one artifact
+nlm studio status <notebook> --artifact-id <id> --full [--json]  # Details (for Sites: prompt, source_ids, site_language, artifact_url)
 nlm studio status <notebook> --json --mcp-compatible  # MCP-shaped paginated JSON
-nlm video list <notebook>               # List video artifacts only
+nlm studio rename <artifact-id> "New Title"           # Rename artifact (verb-first: nlm rename studio)
+nlm video list <notebook>                             # List video artifacts only
 nlm studio delete <notebook> <artifact-id> --confirm  # Delete artifact
 ```
 
@@ -262,12 +265,16 @@ uses lean fields by default, and limits the response to 20 artifacts. Add
 ### Sharing
 
 ```bash
-nlm share status <notebook>                    # View sharing settings
-nlm share public <notebook>                    # Enable public link
-nlm share private <notebook>                   # Disable public link
-nlm share invite <notebook> email@example.com  # Invite viewer
-nlm share invite <notebook> email --role editor  # Invite editor
+nlm share status <notebook>                             # View sharing settings
+nlm share status <notebook> --artifact-id <artifact-id> # Include direct artifact_url (e.g. a Site)
+nlm share public <notebook>                             # Enable public link
+nlm share public <notebook> --artifact-id <artifact-id> # Enable + print direct artifact_url
+nlm share private <notebook>                            # Disable public link
+nlm share invite <notebook> email@example.com           # Invite viewer
+nlm share invite <notebook> email --role editor --artifact-id <artifact-id>
 ```
+
+> For Sites, Gemini Notebook does not offer standalone public site hosting. Sharing uses the notebook's permissions (exposing the whole notebook and sources); download and host the `.html` independently for private or standalone sharing.
 
 ### Batch Operations
 

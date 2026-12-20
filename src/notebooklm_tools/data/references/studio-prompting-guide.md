@@ -26,7 +26,7 @@ Use when the request is clear enough to infer settings from context.
 **NOT fast track — always guided:**
 - **`audio_format=immersive`** (Immersive Audio, Beta) — multi-voice, music/soundscape audio studio with 5–40 min durations and AI-suggested shows; always consult the user before generating and follow **[immersive-audio-guide.md](immersive-audio-guide.md)** (silent recon + fetch live `immersive_shows` → 1-turn tuning questions across suggested vs. custom, duration, format, hosts/voices, music/soundscape, pace, and tone → optional preview → `studio_create(confirm=True)`).
 - **`video_format=cinematic`** — quota-limited (~2/day Pro); requires full creative brief + one-line quota note, even if user says "make a cinematic video" — except inside an approved/delegated interactive-report plan (see Precedence for report elements).
-- **`artifact_type=site`** (Interactive Sites / HTML web apps) — always consult the user before building and follow **[interactive-sites-guide.md](interactive-sites-guide.md)** (silent recon → 3 tailored creative concepts if open-ended → bold art direction + detailed structured spec → `studio_create(confirm=True)`).
+- **Custom `artifact_type=site`** (native Sites Studio tile / HTML web apps) — `focus_prompt` is **optional** (omit for a quick auto-designed site), while custom interactive apps are guided via **[interactive-sites-guide.md](interactive-sites-guide.md)** (silent recon → 3 tailored creative concepts if open-ended → bold art direction + detailed structured spec → `studio_create(confirm=True)`).
 
 **Behavior:**
 1. Silently infer context (see [Silent inference sources](#silent-inference-sources-for-fast-track))
@@ -47,7 +47,7 @@ Use when quality would suffer without a pause, or the user opts in.
 - High-stakes deliverable (client deck, public infographic, branded report)
 - **Any immersive audio (`audio_format=immersive`) request** — see [immersive-audio-guide.md](immersive-audio-guide.md) (always guided: silent source recon + fetch `immersive_shows` → 1-turn tuning consultation covering duration, show format, hosts/voices, music/soundscape, pace, tone → optional preview → full prompt).
 - **Any cinematic video request** — except inside an approved/delegated interactive-report plan (see Precedence for report elements).
-- **Any interactive site (`site`) request** — see [interactive-sites-guide.md](interactive-sites-guide.md) (always guided: silent source recon → 1-turn creative proposal/confirmation → full structured spec).
+- **Custom interactive site (`site`) requests** — see [interactive-sites-guide.md](interactive-sites-guide.md) (silent source recon → 1-turn creative proposal/confirmation → full structured spec). Auto-designed sites can omit `focus_prompt`.
 - Empty notebook or no usable sources
 - User asks: "help me craft this", "walk me through", "show me the prompt first"
 
@@ -67,11 +67,11 @@ Use when quality would suffer without a pause, or the user opts in.
 
 | Phrase | Mode |
 |--------|------|
-| "just generate it", "fast", "skip questions" | Force fast track (except immersive audio, cinematic & interactive site → still guided unless user already approved full spec) |
+| "just generate it", "fast", "skip questions" | Force fast track (except immersive audio, cinematic & custom site briefs → still guided unless user omits prompt for auto-design or already approved full spec) |
 | "help me craft", "show prompt", "walk me through" | Force guided |
 | "immersive audio" / "immersive show" | **Always guided** — silent recon + `immersive_shows` → 1-turn tuning questions across all 6 native options + duration ([immersive-audio-guide.md](immersive-audio-guide.md)). |
 | "cinematic video" | **Always guided** + quota warning — except inside an approved/delegated interactive-report plan (see Precedence for report elements). |
-| "interactive site" / "web app" (`site`) | **Always guided** — silent recon → 1-turn concepts/preferences → full structured spec ([interactive-sites-guide.md](interactive-sites-guide.md)). |
+| "interactive site" / "web app" (`site`) | Guided for custom apps ([interactive-sites-guide.md](interactive-sites-guide.md)); omit `focus_prompt` for an auto-designed site. |
 
 ---
 
@@ -79,7 +79,7 @@ Use when quality would suffer without a pause, or the user opts in.
 
 ```
 User requests Studio artifact
-  → Classify: fast track or guided? (cinematic & interactive site → always guided)
+  → Classify: fast track or guided? (immersive audio, cinematic & custom sites → guided)
   → If notebook empty: stop, add sources first (only hard blocker)
   → Silently infer context (user message → notebook title → notebook_describe if needed)
   → If 5+ sources and focused topic: pass source_ids (no question — infer from request)
@@ -193,7 +193,7 @@ Run mentally; do not present as a questionnaire.
 | Non-English content | Set `language` (BCP-47) |
 | Immersive audio (`audio_format=immersive`) | **Always guided** — read [immersive-audio-guide.md](immersive-audio-guide.md); fetch `immersive_shows` → 1-turn tuning questions (suggested vs. custom, 5–40 min, format, hosts/voices, music/soundscape, speed, tone) → optional preview → generate. |
 | Cinematic video | **Always guided** + one-line quota note — except inside an approved/delegated interactive-report plan (see Precedence for report elements). |
-| Interactive site (`site`) | **Always guided** — read [interactive-sites-guide.md](interactive-sites-guide.md); silent recon → 1-turn creative proposal/confirmation → full structured brief. |
+| Interactive site (`site`) | Native Sites Studio tile: omit `focus_prompt` for auto-design, or read [interactive-sites-guide.md](interactive-sites-guide.md) for custom apps (silent recon → 1-turn proposal/confirmation → structured brief). |
 | Repeat/branded work | Consider `chat_configure` — optional, not blocking |
 
 **Skip:** manual Drive stale/sync checks (auto-sync handles this).
@@ -368,16 +368,19 @@ When the user asks you to **review** a generated comic or slide deck for halluci
 
 ---
 
-## Interactive Site (`artifact_type=site`)
+## Sites / Interactive Site (`artifact_type=site`)
 
-**Full craft & blueprint guide:** **[interactive-sites-guide.md](interactive-sites-guide.md)** — **MUST read before creating or revising any site.**
+**Full craft & blueprint guide:** **[interactive-sites-guide.md](interactive-sites-guide.md)** — **Read before crafting a custom site.**
 
-**Parameters:** `focus_prompt` (REQUIRED), `language` (BCP-47), `source_ids`
+**Native Studio Tile:** **Sites** (`data-artifact-type="nos_app"`, type code 10). The Customize Sites modal has **Language**, **Sources**, and an **optional prompt** (`maxlength="5000"` in web UI). There are **no templates, visual style presets, layout chips, or themes** in the native UI — all custom aesthetic/layout direction goes into `focus_prompt`.
 
-- **Always guided:** Silently inspect sources first (`notebook_describe` + `notebook_get` / `source_list_drive(skip_freshness=True)` / targeted `notebook_query`), propose 3 creative notebook-specific concepts when open-ended, confirm audience/widgets/visual mood/language in one turn, and write a dense, structured Markdown spec (target **~1,800–3,500 chars / ~300–550 words** so it stays under the ~3,800-char web chat paste limit; direct `studio_create(artifact_type="site")` accepts longer briefs up to 10,000+ chars when needed).
+**Parameters:** `focus_prompt` (optional — omit/`null` for an auto-designed site), `language` (BCP-47), `source_ids`
+
+- **Auto-design vs. guided custom app:** Omit `focus_prompt` to let Gemini Notebook design a site automatically. For tailored interactive apps, silently inspect sources first, propose 3 creative notebook-specific concepts when open-ended, confirm audience/widgets/visual mood/language in one turn, and write a dense, structured Markdown spec (target **~1,800–3,500 chars / ~300–550 words**; web UI modal caps at **5,000 chars**, while direct `studio_create(artifact_type="site")` accepts longer briefs up to **10,000+ chars** when needed).
 - **Default to bold, creative, visually impressive art direction** (dramatic dark `aurora` studio, vibrant chromatic `bauhaus`/arcade kids exhibits, rich editorial showcases, custom inline SVGs, HTML5 Canvas playgrounds, optional Web Audio SFX + confetti for games/learning). Never default to sterile flat/minimal prompts unless explicitly requested.
-- **No in-place edits:** Revisions rebuild from scratch and cannot see prior sites. Patch tiny fixes locally in the downloaded `.html`; for major changes, read `custom_instructions` from `studio_status(notebook_id, artifact_id=<site-id>, include_details=True)` and pass a complete cumulative standalone brief.
-- **Privacy & verification:** Download via `download_artifact(notebook_id, artifact_type="site", output_path="app.html", artifact_id=..., wait=True, wait_timeout=600)`, spot-check facts/quiz keys against sources, and warn that NotebookLM's built-in Share exposes the whole notebook (share/host the `.html` instead for sensitive data).
+- **Full Studio lifecycle:** Inspect `title`, `custom_instructions` (prompt), `source_ids`, `site_language`, `download_filename`, `mime_type`, and `artifact_url` via `studio_status(notebook_id, artifact_id=<site-id>, include_details=True)`. Rename via `studio_status(notebook_id, action="rename", artifact_id=<site-id>, new_title="...")`. Share direct `artifact_url` via `notebook_share_*` with `artifact_id` (uses notebook permissions — no standalone public site hosting). Download via `download_artifact(notebook_id, artifact_type="site", output_path="app.html", artifact_id=..., wait=True, wait_timeout=600)` or `download_all_artifacts`. Delete via `studio_delete`.
+- **No in-place edits:** Google's UI has no revise/edit action for Sites. Patch tiny fixes locally in the downloaded `.html`; for major changes, read `custom_instructions` from `studio_status(include_details=True)` and generate a new Site with a complete cumulative standalone brief.
+- **Privacy & verification:** Spot-check facts/quiz keys against sources, and warn that sharing via Gemini Notebook exposes the whole notebook (download and host the `.html` independently for private/standalone sharing).
 
 ## Infographic (`artifact_type=infographic`)
 

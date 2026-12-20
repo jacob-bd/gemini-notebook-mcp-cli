@@ -264,9 +264,9 @@ use the script's dialogue verbatim in clean speech bubbles, and do not invent ex
 
 ---
 
-## Interactive Site Prompts (`artifact_type="site"`)
+## Sites Prompts (`artifact_type="site"`)
 
-**Always guided** — see **[interactive-sites-guide.md](interactive-sites-guide.md)** for the full consultation workflow, bold frontend craft rules, 8 archetype blueprints, and revision playbook. Sites reward **detailed, structured Markdown specs** (never lazy 1-liners).
+`focus_prompt` is **optional** for quick auto-designed Sites and **guided** for custom apps — see **[interactive-sites-guide.md](interactive-sites-guide.md)** for the full consultation workflow, frontend craft rules, 8 archetype blueprints, and revision playbook. When customizing a Site, **detailed, structured Markdown specs** produce dramatically better results than 1-liners.
 
 ### Gamified "Connections" Study Board (with Web Audio SFX, Confetti & Distractor Engineering)
 ```markdown

@@ -7,6 +7,7 @@ import sys
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
+from rich.markup import escape
 from rich.table import Table
 
 if TYPE_CHECKING:
@@ -232,20 +233,44 @@ class TableFormatter(Formatter):
         if full:
             table.add_column("URL")
 
+        details: list[tuple[str, str, list[tuple[str, str]]]] = []
+
         for art in artifacts:
             # Handle both dict and object
             if isinstance(art, dict):
-                art_id = art.get("artifact_id", art.get("id", ""))
-                art_type = art.get("type", "unknown")
-                art_status = art.get("status", "unknown")
-                art_title = art.get("title", "")
-                art_url = art.get("url", "")
+                raw_id = art.get("artifact_id")
+                if raw_id is None:
+                    raw_id = art.get("id")
+                art_id = str(raw_id) if raw_id is not None else ""
+                raw_type = art.get("type")
+                art_type = str(raw_type) if raw_type is not None else "unknown"
+                raw_status = art.get("status")
+                art_status = str(raw_status) if raw_status is not None else "unknown"
+                raw_title = art.get("title")
+                art_title = str(raw_title) if raw_title is not None else ""
+                raw_url = art.get("url") or art.get("artifact_url")
+                art_url = str(raw_url) if raw_url is not None else ""
+                art_prompt = art.get("custom_instructions")
+                art_sources = art.get("source_ids")
+                art_site_lang = art.get("site_language")
+                art_filename = art.get("download_filename")
             else:
-                art_id = str(art.id)
-                art_type = art.type
-                art_status = art.status
-                art_title = getattr(art, "title", "")
-                art_url = getattr(art, "url", "")
+                raw_id = getattr(art, "artifact_id", None)
+                if raw_id is None:
+                    raw_id = getattr(art, "id", None)
+                art_id = str(raw_id) if raw_id is not None else ""
+                raw_type = getattr(art, "type", None)
+                art_type = str(raw_type) if raw_type is not None else "unknown"
+                raw_status = getattr(art, "status", None)
+                art_status = str(raw_status) if raw_status is not None else "unknown"
+                raw_title = getattr(art, "title", None)
+                art_title = str(raw_title) if raw_title is not None else ""
+                raw_url = getattr(art, "url", None) or getattr(art, "artifact_url", None)
+                art_url = str(raw_url) if raw_url is not None else ""
+                art_prompt = getattr(art, "custom_instructions", None)
+                art_sources = getattr(art, "source_ids", None)
+                art_site_lang = getattr(art, "site_language", None)
+                art_filename = getattr(art, "download_filename", None)
 
             # Status with color and Unicode symbol for quick scanning
             status_config = {
@@ -260,19 +285,48 @@ class TableFormatter(Formatter):
                 style, symbol = status_config[art_status]
                 status_display = f"[{style}]{symbol} {art_status}[/{style}]"
             else:
-                status_display = art_status
+                status_display = escape(art_status)
 
             row = [
-                art_id,
-                art_title or "-",
-                art_type,
+                escape(art_id),
+                escape(art_title) if art_title else "-",
+                escape(art_type),
                 status_display,
             ]
             if full:
-                row.append(art_url or "-")
+                row.append(escape(art_url) if art_url else "-")
+                fields: list[tuple[str, str]] = []
+                if art_url:
+                    fields.append(("URL", art_url))
+                if isinstance(art_prompt, str) and art_prompt.strip():
+                    fields.append(("Prompt", art_prompt.strip()))
+                if isinstance(art_sources, (list, tuple)):
+                    clean_sources = [s for s in art_sources if isinstance(s, str) and s.strip()]
+                    if clean_sources:
+                        fields.append(("Sources", ", ".join(clean_sources)))
+                if isinstance(art_site_lang, str) and art_site_lang.strip():
+                    fields.append(("Language", art_site_lang.strip()))
+                if isinstance(art_filename, str) and art_filename.strip():
+                    fields.append(("Filename", art_filename.strip()))
+                if fields:
+                    details.append((art_title or art_id, art_id, fields))
             table.add_row(*row)
 
         self.console.print(table)
+
+        if full and details:
+            self.console.print()
+            self.console.print("[bold]Details[/bold]")
+            for label, item_id, fields in details:
+                header = (
+                    f"{escape(label)} ({escape(item_id)})" if label != item_id else escape(item_id)
+                )
+                self.console.print(f"  [cyan]{header}[/cyan]", soft_wrap=True)
+                for field_name, field_value in fields:
+                    self.console.print(
+                        f"    {field_name}: {escape(field_value)}",
+                        soft_wrap=True,
+                    )
 
     def format_item(self, item: Any, title: str = "") -> None:
         if title:
@@ -322,6 +376,7 @@ class JsonFormatter(Formatter):
         "report_content",
         "download_filename",
         "mime_type",
+        "site_language",
         "flashcard_count",
         "duration_seconds",
         "audio_format",

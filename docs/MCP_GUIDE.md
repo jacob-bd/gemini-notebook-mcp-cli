@@ -128,7 +128,7 @@ transport failure.
 | Tool | Description |
 |------|-------------|
 | `studio_create` | **Unified** - Create any artifact type |
-| `studio_status` | Check generation progress |
+| `studio_status` | Check generation progress, inspect details (`include_details=True`), or rename (`action="rename"`) |
 | `studio_delete` | Delete artifact (requires `confirm=True`) |
 | `studio_revise` | Revise slides in a deck, or change/add/delete/reorder comic pages; creates a new artifact (requires `confirm=True`) |
 | `report` | **Unified** - Interactive report elements: `action=get` (markdown + elements), `elements` (list; optional `wait_for`, `include_content`), `generate` (validate a plan; runs with `confirm=True`) |
@@ -144,12 +144,19 @@ transport failure.
 - `infographic` - Visual infographic
 - `data_table` - Structured data table
 - `comic` - Comic (PDF or per-page PNG/JPG images). Options: `comic_style` (default, watercolor, kawaii, fantasy), `comic_length` (one_page, medium, long), `orientation` (landscape, portrait), `language`, `focus_prompt`. Generation takes about 2-15 minutes, and comics are rolled out per Google account.
-- `site` - Interactive site / web app (self-contained HTML). Options: `focus_prompt` (required — detailed creative UX/design brief), `language` (BCP-47), `source_ids`. Generation takes about 2–5 minutes. Sites cannot be edited in place; revisions rebuild from scratch with a full cumulative brief.
+- `site` - Native **Sites** Studio tile (`nos_app`, type 10; self-contained HTML web app). Options: `focus_prompt` (**optional** — omit for an auto-designed site, or pass a structured UX/design brief; web UI caps at 5,000 chars, direct RPC accepts longer briefs up to 10,000+ chars), `language` (BCP-47), `source_ids`. No native templates, visual style presets, layout chips, or themes. Generation takes about 2–5 minutes. View prompt/`source_ids`/`site_language`/`artifact_url` with `studio_status(include_details=True)`, rename with `studio_status(action="rename")`, download `.html` (or `download_all_artifacts`), and share `artifact_url` via `notebook_share_*` (uses notebook permissions — no standalone public hosting). Sites cannot be edited in place; patch `.html` locally or regenerate with a full cumulative brief.
 
 ```python
+# Auto-designed site (no prompt) or custom interactive brief:
+studio_create(notebook_id, artifact_type="site", confirm=True)
 studio_create(notebook_id, artifact_type="site",
               focus_prompt="Build an interactive study board with ...", confirm=True)
-download_artifact(notebook_id, "site", "app.html", wait=True, wait_timeout=600)
+# Inspect prompt, sources, site_language, and direct artifact_url:
+studio_status(notebook_id, artifact_id=site_id, include_details=True)
+# Rename, download (.html), or share direct artifact_url:
+studio_status(notebook_id, action="rename", artifact_id=site_id, new_title="Study Board")
+download_artifact(notebook_id, "site", "app.html", artifact_id=site_id, wait=True, wait_timeout=600)
+notebook_share_status(notebook_id, artifact_id=site_id)
 ```
 
 ```python
@@ -212,7 +219,7 @@ Omit `steering_prompt` to use the element card's description (same as a plain
 | Tool | Description |
 |------|-------------|
 | `download_artifact` | **Unified** - Download any artifact type |
-| `download_all_artifacts` | Download every completed artifact of a notebook — or every notebook with `all_notebooks=True` — into per-notebook folders |
+| `download_all_artifacts` | Download every completed artifact of a notebook — or every notebook with `all_notebooks=True` — into per-notebook folders (Sites export as `.html`) |
 
 **`download_artifact` types:**
 `audio`, `video`, `report`, `mind_map`, `slide_deck` (PDF/PPTX/PNG/JPG), `infographic`, `comic` (PDF/PNG/JPG), `site` (HTML), `data_table`, `data_table_xlsx`, `file`, `quiz`, `flashcards`
@@ -290,9 +297,9 @@ changed. An unknown `collection_id` raises before anything is written.
 
 | Tool | Description |
 |------|-------------|
-| `notebook_share_status` | Get sharing settings |
-| `notebook_share_public` | Enable/disable public link |
-| `notebook_share_invite` | Invite collaborator by email |
+| `notebook_share_status` | Get sharing settings (optional `artifact_id` returns direct `artifact_url`) |
+| `notebook_share_public` | Enable/disable public link (optional `artifact_id` returns direct `artifact_url`) |
+| `notebook_share_invite` | Invite collaborator by email (optional `artifact_id` returns direct `artifact_url`) |
 | `notebook_share_batch` | Invite multiple collaborators in a single request |
 
 ### Auth (2 tools)

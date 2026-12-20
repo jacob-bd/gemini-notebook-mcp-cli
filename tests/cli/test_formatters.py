@@ -180,3 +180,165 @@ def test_table_formatter_renders_queued_status():
     output = formatter.console.export_text()
     assert "queued" in output
     assert "●" in output
+
+
+def test_table_formatter_full_falls_back_to_artifact_url_and_shows_site_details():
+    from rich.console import Console
+
+    from notebooklm_tools.cli.formatters import TableFormatter
+
+    formatter = TableFormatter()
+    formatter.console = Console(record=True, width=200)
+    formatter.format_artifacts(
+        [
+            {
+                "artifact_id": "site-1",
+                "title": "Study [Arcade]",
+                "type": "site",
+                "status": "completed",
+                "artifact_url": "https://notebook.google.com/notebook/nb-1/artifact/site-1",
+                "custom_instructions": "Build a playful [quiz] arcade",
+                "source_ids": ["src-1", "src-2"],
+                "site_language": "es-419",
+                "download_filename": "Study_Arcade.html",
+            }
+        ],
+        full=True,
+    )
+
+    output = formatter.console.export_text()
+    assert "https://notebook.google.com/notebook/nb-1/artifact/site-1" in output
+    assert "Study [Arcade]" in output
+    assert "Prompt: Build a playful [quiz] arcade" in output
+    assert "Sources: src-1, src-2" in output
+    assert "Language: es-419" in output
+    assert "Filename: Study_Arcade.html" in output
+
+
+def test_table_formatter_full_object_input_falls_back_to_artifact_url():
+    from rich.console import Console
+
+    from notebooklm_tools.cli.formatters import TableFormatter
+
+    formatter = TableFormatter()
+    formatter.console = Console(record=True, width=200)
+    formatter.format_artifacts(
+        [
+            SimpleNamespace(
+                id="site-2",
+                title="Auto Site",
+                type="site",
+                status="completed",
+                url=None,
+                artifact_url="https://notebook.google.com/notebook/nb-1/artifact/site-2",
+                custom_instructions="",
+                source_ids=[],
+                site_language="en",
+                download_filename=None,
+            )
+        ],
+        full=True,
+    )
+
+    output = formatter.console.export_text()
+    assert "https://notebook.google.com/notebook/nb-1/artifact/site-2" in output
+    assert "Language: en" in output
+    assert "Prompt:" not in output
+    assert "Sources:" not in output
+    assert "Filename:" not in output
+
+
+def test_table_formatter_without_full_omits_details_block():
+    from rich.console import Console
+
+    from notebooklm_tools.cli.formatters import TableFormatter
+
+    formatter = TableFormatter()
+    formatter.console = Console(record=True, width=200)
+    formatter.format_artifacts(
+        [
+            {
+                "artifact_id": "site-1",
+                "title": "Study Arcade",
+                "type": "site",
+                "status": "completed",
+                "artifact_url": "https://notebook.google.com/notebook/nb-1/artifact/site-1",
+                "custom_instructions": "Build an arcade",
+                "source_ids": ["src-1"],
+                "site_language": "en",
+                "download_filename": "Study_Arcade.html",
+            }
+        ],
+        full=False,
+    )
+
+    output = formatter.console.export_text()
+    assert "Details" not in output
+    assert "Prompt:" not in output
+    assert "Study_Arcade.html" not in output
+
+
+def test_json_formatter_full_includes_site_language(capsys):
+    formatter = JsonFormatter()
+    formatter.format_artifacts(
+        [
+            {
+                "artifact_id": "site-1",
+                "type": "site",
+                "status": "completed",
+                "title": "Study Arcade",
+                "site_language": "fr",
+                "artifact_url": "https://notebook.google.com/notebook/nb-1/artifact/site-1",
+                "download_filename": "Study_Arcade.html",
+                "mime_type": "text/html",
+                "source_ids": ["src-1"],
+            }
+        ],
+        full=True,
+    )
+
+    data = json.loads(capsys.readouterr().out)
+    assert data[0]["site_language"] == "fr"
+    assert data[0]["artifact_url"] == "https://notebook.google.com/notebook/nb-1/artifact/site-1"
+    assert data[0]["download_filename"] == "Study_Arcade.html"
+    assert data[0]["source_ids"] == ["src-1"]
+
+
+def test_table_formatter_escapes_markup_and_handles_none_fields():
+    from rich.console import Console
+
+    from notebooklm_tools.cli.formatters import TableFormatter
+
+    formatter = TableFormatter()
+    formatter.console = Console(record=True, width=200)
+    formatter.format_artifacts(
+        [
+            {
+                "artifact_id": None,
+                "id": "site-1",
+                "title": "[/]Bad [bold]Title",
+                "type": "site",
+                "status": "completed",
+                "artifact_url": "https://notebook.google.com/notebook/nb-1/artifact/site-1",
+                "custom_instructions": "Use [/] literal brackets",
+                "source_ids": ["src-1"],
+                "site_language": "en",
+            },
+            {
+                "artifact_id": None,
+                "id": "site-2",
+                "title": None,
+                "type": "site",
+                "status": "completed",
+                "site_language": "he",
+            },
+        ],
+        full=True,
+    )
+
+    output = formatter.console.export_text()
+    assert "[/]Bad [bold]Title" in output
+    assert "URL: https://notebook.google.com/notebook/nb-1/artifact/site-1" in output
+    assert "Use [/] literal brackets" in output
+    assert "site-2" in output
+    assert "Language: he" in output

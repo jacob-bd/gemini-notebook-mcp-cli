@@ -67,7 +67,7 @@ comic_app = typer.Typer(
     no_args_is_help=True,
 )
 site_app = typer.Typer(
-    help="Create interactive sites (HTML web apps)",
+    help="Create Sites (interactive HTML web apps)",
     rich_markup_mode="rich",
     no_args_is_help=True,
 )
@@ -1366,10 +1366,10 @@ def create_comic(
 def create_site(
     notebook_id: str = typer.Argument(..., help="Notebook ID"),
     focus: str = typer.Option(
-        ...,
+        "",
         "--focus",
         "-f",
-        help="Detailed creative brief describing the interactive site, audience, widgets, and visual direction",
+        help="Optional description/brief for the Site (leave empty to let Gemini Notebook design it automatically from sources)",
     ),
     language: str = typer.Option(
         "", "--language", help="BCP-47 language code (default: NOTEBOOKLM_HL or en)"
@@ -1381,7 +1381,7 @@ def create_site(
     json_output: bool = typer.Option(False, "--json", "-j", help="Output as JSON"),
     profile: str | None = typer.Option(None, "--profile", "-p", help="Profile to use"),
 ) -> None:
-    """Create an interactive site / HTML web app from notebook sources (takes 2-5 minutes)."""
+    """Create a Site (interactive HTML web app) from notebook sources (takes 2-5 minutes)."""
     if not confirm:
         typer.confirm("Create interactive site?", abort=True)
 

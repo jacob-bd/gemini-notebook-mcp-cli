@@ -149,7 +149,8 @@ def download_all_artifacts(
     Creates a subdirectory of output_dir named after each notebook title and
     saves every completed artifact there, named after its title with the
     type's default extension (report → .md, mind_map → .json, video → .mp4,
-    slide_deck → .pdf/.pptx or PNG folder, comic → .pdf or PNG folder, ...).
+    slide_deck → .pdf/.pptx or PNG folder, comic → .pdf or PNG folder,
+    site → .html, ...).
     Artifacts that are still generating or failed are skipped and listed in
     the result. A failure on one artifact (or one notebook in a sweep) does
     not stop the others.

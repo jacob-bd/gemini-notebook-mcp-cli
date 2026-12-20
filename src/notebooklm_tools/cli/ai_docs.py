@@ -108,7 +108,7 @@ nlm status artifacts <notebook>
 | `nlm slides` | Create and revise slide decks (create, revise) |
 | `nlm infographic` | Create infographics (create) |
 | `nlm comic` | Create and revise comics as PDF (create, revise) |
-| `nlm site` | Create interactive sites / HTML web apps (create) |
+| `nlm site` | Create Sites (interactive HTML web apps) (create) |
 | `nlm video` | Create video overviews (create) |
 | `nlm data-table` | Create data tables (create) |
 | `nlm share` | Manage notebook sharing (status, public, private, invite) |
@@ -538,18 +538,27 @@ nlm comic create <notebook-id> --style watercolor --length long --orientation po
 nlm create comic <notebook-id> --style watercolor --confirm
 ```
 
-#### Interactive Site (HTML Web App)
+#### Sites (Interactive HTML Web App)
+
+Matches Gemini Notebook's native **Sites** Studio artifact. `--focus` is optional: leave it empty to let Gemini Notebook design the Site automatically from your sources, or pass a custom brief.
 
 **Noun-First:**
 ```bash
+nlm site create <notebook-id> --confirm
 nlm site create <notebook-id> --focus "Detailed creative UX brief..." --confirm
 nlm site create <notebook-id> --focus "..." --language es --source-ids <id1,id2> --confirm
+nlm studio status <notebook-id> --artifact-id <site-id> --full  # View prompt & sources
+nlm studio rename <site-id> "New Title"                         # Rename Site
+nlm share status <notebook-id> --artifact-id <site-id>          # Direct share link
+nlm download site <notebook-id> --id <site-id>                  # Download HTML
+nlm download all <notebook-id>                                  # Download all artifacts incl. site (.html)
 # Takes 2-5 minutes. Generates a self-contained downloadable HTML app.
 # Cannot be edited in place: revisions rebuild from scratch with a full cumulative brief.
 ```
 
 **Verb-First:**
 ```bash
+nlm create site <notebook-id> --confirm
 nlm create site <notebook-id> --focus "Detailed creative UX brief..." --confirm
 ```
 
@@ -1089,7 +1098,7 @@ nlm create mindmap <notebook-id> --confirm
 nlm create slides <notebook-id> --confirm
 nlm create infographic <notebook-id> --confirm
 nlm create comic <notebook-id> --confirm
-nlm create site <notebook-id> --focus "Detailed creative UX brief..." --confirm
+nlm create site <notebook-id> --confirm
 
 # Check all statuses
 nlm status artifacts <notebook-id> --full

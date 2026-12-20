@@ -485,7 +485,56 @@ def test_studio_list_types_describes_site_options():
     site = result["types"]["site"]
     assert "HTML" in site["description"]
     assert "focus_prompt" in site["options"]
+    assert "Optional" in site["options"]["focus_prompt"]
+    assert "REQUIRED" not in site["options"]["focus_prompt"]
     assert "language" in site["options"]
+
+
+def test_studio_create_site_preview_and_confirm_without_focus_prompt():
+    preview = studio.studio_create(
+        notebook_id="nb-1",
+        artifact_type="site",
+        language="en",
+        confirm=False,
+    )
+    assert preview["status"] == "pending_confirmation"
+    assert preview["settings"]["artifact_type"] == "site"
+    assert preview["settings"]["language"] == "en"
+    assert "focus_prompt" not in preview["settings"]
+
+    mock_client = MagicMock()
+    with (
+        patch(
+            "notebooklm_tools.mcp.tools.studio._studio_auth_is_valid",
+            return_value=(True, None, None),
+        ),
+        patch("notebooklm_tools.mcp.tools.studio.get_client", return_value=mock_client),
+        patch(
+            "notebooklm_tools.mcp.tools.studio.notebooks_service.notebook_url",
+            return_value="https://notebook.example/nb-1",
+        ),
+        patch(
+            "notebooklm_tools.mcp.tools.studio.studio_service.create_artifact",
+            return_value={
+                "artifact_type": "site",
+                "artifact_id": "site-auto",
+                "status": "queued",
+                "message": "Site generation started.",
+            },
+        ) as create_mock,
+    ):
+        res = studio.studio_create(
+            notebook_id="nb-1",
+            artifact_type="site",
+            language="en",
+            confirm=True,
+        )
+
+    assert res["status"] == "success"
+    assert res["artifact_id"] == "site-auto"
+    assert res["artifact_status"] == "queued"
+    assert create_mock.call_args.kwargs["focus_prompt"] == ""
+    assert "title" not in create_mock.call_args.kwargs
 
 
 def test_studio_create_site_preview_and_confirm():

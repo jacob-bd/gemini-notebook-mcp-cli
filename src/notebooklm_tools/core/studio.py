@@ -945,6 +945,7 @@ class StudioMixin(BaseClient):
         # - Quiz/Flashcards: artifact_data[9][1][1]
         custom_instructions = None
         visual_style_prompt = None
+        site_language = None
         audio_format = None
         target_duration_minutes = None
         archetype_id = None
@@ -1030,19 +1031,25 @@ class StudioMixin(BaseClient):
                 if options and isinstance(options[0], str) and options[0].strip():
                     custom_instructions = options[0].strip()
 
-        elif type_code == self.STUDIO_TYPE_DATA_TABLE_XLSX and len(artifact_data) > 24:
-            # Interactive sites store options at artifact_data[24][5]:
+        elif artifact_type == "site" and len(artifact_data) > 24:
+            # Sites store options at artifact_data[24][5]:
             # [pipeline_code (1 = web craft), steering_prompt, language_code, True]
             file_metadata = artifact_data[24]
             if isinstance(file_metadata, list) and len(file_metadata) > 5:
                 site_options = file_metadata[5]
-                if (
-                    isinstance(site_options, list)
-                    and len(site_options) > 1
-                    and isinstance(site_options[1], str)
-                    and site_options[1].strip()
-                ):
-                    custom_instructions = site_options[1].strip()
+                if isinstance(site_options, list):
+                    if (
+                        len(site_options) > 1
+                        and isinstance(site_options[1], str)
+                        and site_options[1].strip()
+                    ):
+                        custom_instructions = site_options[1].strip()
+                    if (
+                        len(site_options) > 2
+                        and isinstance(site_options[2], str)
+                        and site_options[2].strip()
+                    ):
+                        site_language = site_options[2].strip()
 
         return {
             "artifact_id": artifact_id,
@@ -1064,6 +1071,7 @@ class StudioMixin(BaseClient):
             "pages": pages,
             "download_filename": download_filename,
             "mime_type": mime_type,
+            "site_language": site_language,
             "report_content": report_content,
             "report_prompt": report_prompt,
             "report_language": report_language,
@@ -1130,6 +1138,7 @@ class StudioMixin(BaseClient):
             "pages": None,
             "download_filename": None,
             "mime_type": None,
+            "site_language": None,
             "report_content": None,
             "report_prompt": None,
             "report_language": None,

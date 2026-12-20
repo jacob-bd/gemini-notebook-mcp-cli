@@ -119,7 +119,7 @@ def studio_create(
             - data_table: Structured data table
             - mind_map: Visual mind map
             - comic: Comic (PDF). Generation takes 2-15 minutes.
-            - site: Interactive site / web app (self-contained HTML). Generation takes 2-5 minutes.
+            - site: Site (Gemini Notebook's native Sites Studio artifact — self-contained HTML web app). Generation takes 2-5 minutes.
         source_ids: Source IDs to use (default: all sources)
         confirm: Must be True after user approval
 
@@ -141,7 +141,7 @@ def studio_create(
         - data_table: description (required)
         - mind_map: title
         - comic: comic_style (default|watercolor|kawaii|fantasy), comic_length (one_page|medium|long), orientation (landscape|portrait), language, focus_prompt. Comic is rolled out per Google account; generation takes 2-15 minutes.
-        - site: focus_prompt (REQUIRED — standalone creative UX brief: archetype, audience, interactive widgets, bold art direction, grounding; sites cannot be edited in place so revisions must pass a full cumulative brief), language (BCP-47). Generates a downloadable HTML app in 2-5 minutes.
+        - site: focus_prompt (optional — matches native Sites Studio artifact: leave empty to let Gemini Notebook design the Site automatically from sources, or provide a standalone creative UX brief for custom apps; sites cannot be edited in place so revisions must pass a full cumulative brief), language (BCP-47). Generates a downloadable HTML app in 2-5 minutes.
 
         Common options:
         - language: BCP-47 code (en, es, fr, de, ja). Defaults to NOTEBOOKLM_HL env var or 'en'
@@ -383,8 +383,10 @@ def studio_status(
                 - created_at: Creation timestamp
                 - elapsed_seconds: Seconds since created_at (present while queued or in_progress)
                 - error_reason: Failure guidance when status is failed
-              With include_details=True, artifacts also include prompts, source IDs,
-              direct browser/share link (`artifact_url`), report content, media URLs
+              With include_details=True, artifacts also include prompts (`custom_instructions`),
+              source IDs (`source_ids`), direct browser/share link (`artifact_url`),
+              file/site metadata (`site_language`, `download_filename`, `mime_type`), report
+              content, media URLs
               (`audio_url`, `audio_video_url` visualizer MP4, `video_url`, `infographic_url`,
               `slide_deck_url`), Immersive Audio production metadata (`duration_seconds`,
               `audio_format`, `target_duration_minutes`, `archetype_id`, `show_description`,

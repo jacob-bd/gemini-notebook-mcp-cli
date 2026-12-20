@@ -1,6 +1,14 @@
-# Gemini Notebook Interactive Sites (`site`) — Expert Craft & Prompting Guide
+# Gemini Notebook Sites (`site`) — Expert Craft & Prompting Guide
 
-**Target tools:** MCP `studio_create(notebook_id, artifact_type="site", focus_prompt=..., language=..., source_ids=..., confirm=True)` and `download_artifact(notebook_id, artifact_type="site", output_path="app.html", artifact_id=..., wait=True, wait_timeout=600)` | CLI `nlm site create` / `nlm create site` and `nlm download site`.
+**Target tools:** MCP `studio_create(notebook_id, artifact_type="site", focus_prompt=..., language=..., source_ids=..., confirm=True)`, `studio_status(notebook_id, artifact_id=..., include_details=True)`, `studio_status(notebook_id, action="rename", artifact_id=..., new_title=...)`, `download_artifact(notebook_id, artifact_type="site", output_path="app.html", artifact_id=..., wait=True, wait_timeout=600)`, `download_all_artifacts`, `notebook_share_*` (with `artifact_id`), and `studio_delete` | CLI `nlm site create` / `nlm create site`, `nlm studio status --artifact-id <id> --full`, `nlm studio rename` / `nlm rename studio`, `nlm download site`, `nlm download all`, `nlm share status|public|invite --artifact-id <id>`, and `nlm studio delete`.
+
+**Native Studio Tile:** **Sites** is a first-class native Studio tile in Gemini Notebook (`data-artifact-type="nos_app"`, type code 10, `R7cb6c`, `content[24][5] = [1, focus_prompt or null, language, true]`).
+
+**Customize Sites modal controls:**
+- **Language** (BCP-47, default `en`)
+- **Sources** (`source_ids`)
+- **Optional prompt** (`Describe the site you want to create`, `aria-required="false"`, `maxlength="5000"` in the web UI; direct Studio RPC accepts empty/`null` for an auto-designed site OR longer custom briefs up to 10,000+ chars)
+- **No templates, visual style presets, layout chips, or themes** exist in the native UI — any custom aesthetic, layout, or widget direction goes into `focus_prompt`.
 
 **Audience:** AI agents designing and generating standalone, self-contained HTML web applications directly from Gemini Notebook sources (`content_studio_web_craft`).
 
@@ -8,9 +16,12 @@
 
 ---
 
-## 1. Guided-by-Default Workflow (Always Consult Before Building)
+## 1. Workflow: Auto-Designed vs. Guided Custom Sites
 
-Interactive sites take **2–5 minutes** to generate, consume compute quota (~1–2% of a Pro rolling window), and **cannot be edited in place** (every revision rebuilds from scratch). Because the difference between a vague 1-line wish and a detailed, source-anchored spec is dramatic, **Interactive Sites are always guided by default** (like `cinematic` video and `Interactive` report elements).
+Interactive sites take **2–5 minutes** to generate, consume compute quota (~1–2% of a Pro rolling window), and **cannot be edited in place** (every revision rebuilds from scratch).
+
+- **Quick auto-designed site (optional prompt omitted):** When the user explicitly asks for a fast default site without specifying mechanics or style, you can omit `focus_prompt` (`null`) and call `studio_create(notebook_id, artifact_type="site", language=..., source_ids=..., confirm=True)` / `nlm site create <nb-id> --confirm`.
+- **Tailored interactive app (guided by default):** Because the difference between a vague 1-line wish and a detailed, source-anchored spec is dramatic, use the 3-stage guided flow below whenever the user wants a custom app, game, dashboard, or showcase.
 
 ### Stage 1: Silent Source Recon & Hygiene (Do This BEFORE Asking the User)
 Never ask blind intake questions before inspecting the notebook:
@@ -30,19 +41,31 @@ In **one compact, high-value turn** (never a 10-question interview):
 - **If the user already gave a clear concept:** Confirm the inferred parameters and show the **full structured site spec** for a single review/tweak before generating.
 
 ### Stage 3: Generate via Direct Studio RPC & Wait Cleanly
-- Call `studio_create(notebook_id, artifact_type="site", focus_prompt=<full_structured_spec>, language=<bcp47>, source_ids=<healthy_ids>, confirm=True)` (CLI: `nlm site create <nb-id> --focus "..." --confirm`).
-- Generation runs **2–5 minutes** (`queued` → `completed`). Poll `studio_status` or call `download_artifact(notebook_id, artifact_type="site", output_path="app.html", artifact_id=<id>, wait=True, wait_timeout=600)` to fetch the standalone `.html` file once ready.
+- Call `studio_create(notebook_id, artifact_type="site", focus_prompt=<full_structured_spec>, language=<bcp47>, source_ids=<healthy_ids>, confirm=True)` (omit `focus_prompt` if the user wants an auto-designed site). CLI: `nlm site create <nb-id> [--focus "..."] [--language <bcp47>] [--source-ids <ids>] --confirm` (or `nlm create site`).
+- Generation runs **2–5 minutes** (`queued` → `completed`). Poll `studio_status(notebook_id, artifact_id=<id>, include_details=True)` (or CLI `nlm studio status <nb-id> --artifact-id <id> --full [--json]`) to check progress and inspect `title`, `custom_instructions` (prompt), `source_ids`, `site_language`, `download_filename`, `mime_type`, and `artifact_url`.
+- Download the standalone `.html` via `download_artifact(notebook_id, artifact_type="site", output_path="app.html", artifact_id=<id>, wait=True, wait_timeout=600)` (or `nlm download site <nb-id> --id <id> -o app.html`). `download_all_artifacts` / `nlm download all` also exports completed Sites as `.html`.
+
+### Full Studio Lifecycle Reference
+
+| Action | MCP | CLI |
+|---|---|---|
+| **Create** | `studio_create(notebook_id, artifact_type="site", focus_prompt=..., language=..., source_ids=..., confirm=True)` (`focus_prompt` optional) | `nlm site create <nb-id> [--focus "..."] [--language ...] [--source-ids ...] --confirm` (or `nlm create site`) |
+| **View prompt, sources & metadata** | `studio_status(notebook_id, artifact_id=<id>, include_details=True)` → `title`, `custom_instructions`, `source_ids`, `site_language`, `download_filename`, `mime_type`, `artifact_url` | `nlm studio status <nb-id> --artifact-id <id> --full [--json]` |
+| **Rename** | `studio_status(notebook_id, action="rename", artifact_id=<id>, new_title="...")` | `nlm studio rename <artifact-id> "<new-title>"` (or `nlm rename studio`) |
+| **Download** | `download_artifact(notebook_id, artifact_type="site", output_path="site.html", artifact_id=<id>, wait=True, wait_timeout=600)` or `download_all_artifacts` | `nlm download site <nb-id> --id <id> -o site.html` or `nlm download all` |
+| **Share** | `notebook_share_status` / `notebook_share_public` / `notebook_share_invite` with `artifact_id` → returns direct `artifact_url` | `nlm share status\|public\|invite <nb-id> --artifact-id <id>` |
+| **Delete** | `studio_delete(notebook_id, artifact_id=<id>, confirm=True)` | `nlm studio delete <nb-id> <artifact-id> --confirm` |
 
 ---
 
 ## 2. Writing High-Impact, Detailed Site Specifications
 
-**Do NOT send a lazy 2-sentence prompt for an interactive site.** Gemini Notebook's Web Craft engine rewards **dense, structured Markdown specifications** that define the exact content pillars, interactive mechanics, state rules, visual art direction, distractors/nuances, and synthesis layer.
+**When crafting a custom site, do NOT send a lazy 2-sentence prompt.** Either omit `focus_prompt` (`null`) for Gemini Notebook's auto-designed default site, or send a **dense, structured Markdown specification** that defines the exact content pillars, interactive mechanics, state rules, visual art direction, distractors/nuances, and synthesis layer. (Because the native Sites modal has **no templates, visual style presets, layout chips, or themes**, all aesthetic and structural direction belongs in `focus_prompt`.)
 
 > **Prompt Length & Surface Caps (Important!):**
-> - **Default target: ~1,800–3,500 characters (~300–550 words).** Dense bulleted specs outperform verbose prose and stay safely pasteable everywhere.
-> - **Web Chat UI & `notebook_query` limit:** Gemini Notebook's web chat box caps pasted prompts around **~3,800 characters**, and the chat RPC enforces a **~1,000-token** server limit (`INVALID_ARGUMENT` around ~3,500–5,200 characters depending on Markdown/punctuation density). **Whenever you draft a site prompt for a user to paste into Gemini Notebook chat, keep it strictly under ~3,500 characters.**
-> - **Direct Studio RPC (`studio_create(artifact_type="site")` / `nlm site create`):** Accepts much longer briefs (verified up to 10,000+ characters without truncation), so complex multi-group games or multi-module apps can exceed 3,800 characters when sent directly via MCP/CLI — still stay concise and never paste raw source prose.
+> - **Default target for custom specs: ~1,800–3,500 characters (~300–550 words).** Dense bulleted specs outperform verbose prose and stay pasteable in the web UI.
+> - **Native Sites Studio Modal (`Describe the site you want to create`):** Optional (`aria-required="false"`) with a **`maxlength="5000"`** character cap in the web UI. If you draft a prompt for a user to paste into the Customize Sites modal, keep it under **5,000 characters**.
+> - **Direct Studio RPC (`studio_create(artifact_type="site")` / `nlm site create`):** Accepts an empty/`null` prompt for an auto-designed site, OR longer custom briefs (verified up to **10,000+ characters** without truncation) for complex multi-group games or multi-module apps — still stay concise and never paste raw source prose.
 
 ### The 7-Section Power Spec Anatomy
 
@@ -176,7 +199,7 @@ After downloading the `.html` (`download_artifact(notebook_id, artifact_type="si
 2. **Optional Two-Stage Visual Upgrade:**
    - When a user needs custom photography, multi-file frameworks, or bespoke brand polish beyond Web Craft's single-file output, treat the downloaded `.html` as the verified, source-grounded interactive prototype and upgrade its visual layer locally.
 3. **Sharing & Privacy Warning (Important!):**
-   - Gemini Notebook's built-in **Share** button on a site requires viewers to have access to the **entire notebook and all its underlying sources**. For confidential, client, or internal documents, **share or host the downloaded standalone `.html` file instead** (open locally, embed in Google Sites / LMS, or deploy to GitHub Pages / Cloudflare Pages / Vercel).
+   - Gemini Notebook does **not** offer standalone public site hosting. The built-in **Share** button / `artifact_url` returned by `notebook_share_*` (`nlm share status|public|invite <nb-id> --artifact-id <id>`) uses the **notebook's sharing permissions**, so viewers gain access to the **entire notebook and all its underlying sources**. For confidential, client, or standalone sharing, **download and host the standalone `.html` file independently** (open locally, embed in Google Sites / LMS, or deploy to GitHub Pages / Cloudflare Pages / Vercel).
 4. **Snapshot & Offline Caveats:**
    - Generated sites are **static snapshots** — they do not auto-refresh when Drive/Sheets sources change. Regenerate when underlying data updates.
    - Downloaded `.html` files typically load external CDNs (Google Fonts, Chart.js, Lucide icons), so an active internet connection is required for fonts/charts/icons unless bundled locally.

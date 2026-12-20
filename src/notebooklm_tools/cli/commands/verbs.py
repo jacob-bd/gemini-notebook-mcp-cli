@@ -323,10 +323,10 @@ def create_comic_verb(
 def create_site_verb(
     notebook: str = typer.Argument(..., help="Notebook ID or alias"),
     focus: str = typer.Option(
-        ...,
+        "",
         "--focus",
         "-f",
-        help="Detailed creative brief describing the interactive site, audience, widgets, and visual direction",
+        help="Optional description/brief for the Site (leave empty to let Gemini Notebook design it automatically from sources)",
     ),
     language: str | None = typer.Option(None, "--language", help="BCP-47 language code"),
     source_ids: str | None = typer.Option(
@@ -336,7 +336,7 @@ def create_site_verb(
     json_output: bool = typer.Option(False, "--json", "-j", help="Output as JSON"),
     profile: str | None = typer.Option(None, "--profile", "-p", help="Profile to use"),
 ) -> None:
-    """Create an interactive site / HTML web app (takes 2-5 minutes)."""
+    """Create a Site (interactive HTML web app; takes 2-5 minutes)."""
     create_site(
         notebook_id=notebook,
         focus=focus,

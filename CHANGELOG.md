@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-20
+
+### Added
+
+- **Native Sites Studio artifact alignment (`site`):**
+  - **Optional prompt support:** Removed the required-prompt gate in `services/studio.py`, `nlm site create`, `nlm create site`, and MCP `studio_create(artifact_type="site")` so Sites match Gemini Notebook's native **Sites** Studio tile (`aria-required="false"`). Leave `--focus` / `focus_prompt` empty for an auto-designed Site, or pass a creative brief for custom interactive apps.
+  - **Full "View prompt and sources" details (`site_language` + terminal Details block):** Extracted `site_language` (`artifact[24][5][2]`) into `studio_status`, `ArtifactInfo`, and `JsonFormatter`. Updated `TableFormatter` (`nlm studio status --full`) to fall back to `artifact_url` in the URL column and print a clean, Rich-escaped **Details** block with untruncated `URL`, `Prompt`, `Sources`, `Language`, and `Filename`.
+  - **Full Studio lifecycle parity & documentation:** Verified and documented Sites creation (with and without prompt), inspecting prompt/sources/language/filename/direct link, renaming (`nlm studio rename` / `studio_status(action="rename")`), downloading (`nlm download site` and `nlm download all --types site`), sharing direct `artifact_url` links (`nlm share ... --artifact-id`), and deleting across CLI docs, MCP guides, `API_REFERENCE.md`, `MCP_CLI_TEST_PLAN.md`, and bundled `SKILL.md` / reference guides.
+
+### Fixed
+
+- **Clean errors for bad cookie files in `nlm login --manual --file`:** Directories, non-UTF-8/binary files, and unreadable files now raise clean `AuthenticationError` messages with hints instead of raw tracebacks, and UTF-8 BOM files (such as Windows Notepad exports) parse cleanly while preserving pipe input (`--file <(pbpaste)`, `/dev/stdin`). Thanks to [@vinilpolepalli](https://github.com/vinilpolepalli) for contributing the fix ([#454](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/454)).
+- **Type-10 metadata guard & Rich markup safety:** Restricted type-10 `site_options` parsing strictly to `site` artifacts (preventing non-site Excel/file exports from reading bogus prompt/language fields) and escaped all `TableFormatter` cells and `None` fields cleanly.
+
 ## [0.20.3] - 2026-12-18
 
 ### Fixed

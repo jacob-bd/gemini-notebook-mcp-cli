@@ -715,24 +715,33 @@ Download the PDF with `nlm download comic <notebook-id> --id <comic-id>` or per-
 
 ### nlm site create
 
-Generate an interactive site / self-contained HTML web application. Generation
-takes about 2–5 minutes and requires an adult (18+) Google account. Sites
-cannot be edited in place — revisions create a new site from scratch and should
-pass a full cumulative brief in `--focus`.
+Generate a native **Sites** Studio artifact (self-contained HTML web application;
+`data-artifact-type="nos_app"`, type code 10). Generation takes about 2–5 minutes
+and requires an adult (18+) Google account. There are no native templates, visual
+style presets, layout chips, or themes — put any custom aesthetic/layout direction
+in `--focus`. Sites cannot be edited in place: revisions create a new site from
+scratch and should pass a full cumulative brief in `--focus`.
 
 ```bash
+nlm site create <notebook-id> --confirm                              # Auto-designed site
 nlm site create <notebook-id> --focus "Detailed creative UX brief..." [OPTIONS]
+nlm create site <notebook-id> [--focus "..."] --confirm              # Verb-first alias
 ```
 
 | Option | Values | Default |
 |--------|--------|---------|
-| `--focus`, `-f` | Detailed creative UX/design brief (**REQUIRED**) | |
+| `--focus`, `-f` | Optional creative UX/design brief (`maxlength="5000"` in web UI; direct CLI/RPC accepts longer briefs) | empty (auto-designed) |
 | `--language` | BCP-47 code | `NOTEBOOKLM_HL` or `en` |
 | `--source-ids`, `-s` | Comma-separated source IDs | all sources |
 | `--confirm`, `-y` | Skip confirmation prompt | `false` |
 
-Download the standalone HTML with `nlm download site <notebook-id> --id <site-id> -o app.html`
-after `nlm studio status` shows it completed.
+Inspect prompt, sources, `site_language`, and direct `artifact_url` with
+`nlm studio status <notebook-id> --artifact-id <site-id> --full [--json]`.
+Rename with `nlm studio rename <site-id> "New Title"`, share with
+`nlm share status|public|invite <notebook-id> --artifact-id <site-id>` (uses
+notebook permissions — no standalone public site hosting), download with
+`nlm download site <notebook-id> --id <site-id> -o app.html` (or
+`nlm download all`), and delete with `nlm studio delete <notebook-id> <site-id> --confirm`.
 
 ### nlm video create
 
@@ -788,11 +797,26 @@ nlm studio status <notebook-id> [OPTIONS]
 | `--profile` | Use specific profile |
 
 `--json --full` includes `source_ids`, allowing each artifact to be traced to
-the source set used to generate it.
+the source set used to generate it. For **Sites**, `--artifact-id <id> --full [--json]`
+returns `title`, `custom_instructions` (prompt), `source_ids`, `site_language`,
+`download_filename`, `mime_type`, and `artifact_url`.
 
 The legacy `--json` shape remains a plain list and now contains both `id` and
 `artifact_id`. MCP-compatible output defaults to 20 lean artifacts; combine it
 with `--full` only when prompts or other rich fields are needed.
+
+### nlm studio rename
+
+Rename a generated Studio artifact (including Sites).
+
+```bash
+nlm studio rename <artifact-id> "<new-title>"
+nlm rename studio <artifact-id> "<new-title>"   # verb-first alias
+```
+
+| Option | Description |
+|--------|-------------|
+| `--profile` | Use specific profile |
 
 ### nlm studio delete
 
@@ -871,6 +895,8 @@ nlm download all <nb-id> --output-dir ./exports
 nlm download all --all-notebooks --output-dir ./exports --skip-existing
 ```
 
+Completed Sites are exported as `.html`.
+
 ---
 
 ## Export Commands
@@ -902,7 +928,9 @@ nlm export docs <nb-id> <artifact-id> --title "My Report"
 
 ### nlm share status
 
-Get current sharing settings for a notebook.
+Get current sharing settings for a notebook. Pass `--artifact-id` to also
+retrieve a direct artifact link (`artifact_url`). For Sites, Gemini Notebook
+does not offer standalone public hosting — sharing uses notebook permissions.
 
 ```bash
 nlm share status <notebook-id> [OPTIONS]
@@ -910,25 +938,29 @@ nlm share status <notebook-id> [OPTIONS]
 
 | Option | Description |
 |--------|-------------|
+| `--artifact-id` | Include direct `artifact_url` for a specific artifact (e.g. a Site) |
 | `--profile` | Use specific profile |
 
 ### nlm share public
 
-Enable or disable public link sharing.
+Enable public link sharing (use `nlm share private` to disable).
 
 ```bash
 nlm share public <notebook-id> [OPTIONS]
+nlm share private <notebook-id> [OPTIONS]
 ```
 
 | Option | Description |
 |--------|-------------|
-| `--off` | Disable public sharing (default: enable) |
+| `--artifact-id` | Include direct `artifact_url` for a specific artifact |
+| `--json`, `-j` | Output as JSON |
 | `--profile` | Use specific profile |
 
 **Examples:**
 ```bash
-nlm share public <nb-id>         # Enable public link
-nlm share public <nb-id> --off   # Disable public link
+nlm share public <nb-id>                              # Enable public link
+nlm share public <nb-id> --artifact-id <artifact-id>  # Enable + print direct artifact link
+nlm share private <nb-id>                             # Disable public link
 ```
 
 ### nlm share invite
@@ -942,12 +974,13 @@ nlm share invite <notebook-id> <email> [OPTIONS]
 | Option | Description |
 |--------|-------------|
 | `--role` | `viewer` (default) or `editor` |
+| `--artifact-id` | Include direct `artifact_url` for a specific artifact |
 | `--profile` | Use specific profile |
 
 **Examples:**
 ```bash
 nlm share invite <nb-id> user@example.com
-nlm share invite <nb-id> user@example.com --role editor
+nlm share invite <nb-id> user@example.com --role editor --artifact-id <artifact-id>
 ```
 
 ---

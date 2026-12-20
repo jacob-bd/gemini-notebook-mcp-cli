@@ -1613,6 +1613,43 @@ The fallback adds one turn to the notebook's chat history.
 
 ---
 
+## Sites RPCs (type 10, `nos_app`)
+
+**Sites** is a native Studio tile in Gemini Notebook (`data-artifact-type="nos_app"`,
+type code `10`, RPC `R7cb6c`). The Customize Sites modal exposes **Language**
+(BCP-47, default `en`), **Sources** (`source_ids`), and an **optional prompt**
+(`Describe the site you want to create`, `aria-required="false"`, `maxlength="5000"`
+in the web UI). There are **no templates, visual style presets, layout chips, or
+themes** in the native UI.
+
+### Request Payload (`R7cb6c`, type 10)
+
+```python
+content[24][5] = [1, focus_prompt or None, language, True]
+```
+
+- `focus_prompt`: optional string (empty/`None` produces an auto-designed site).
+  The web UI caps pasted prompts at `5000` characters; direct `R7cb6c` accepts
+  longer custom briefs (verified up to 10,000+ chars).
+- `language`: BCP-47 language code (default `"en"`).
+
+### Metadata & Lifecycle (`gArtLc`, `rc3d8d`, `V5N4be`)
+
+- **`site_language`** is echoed at `artifact[24][5][2]`.
+- `studio_status(include_details=True)` / `nlm studio status --artifact-id <id> --full`
+  surfaces `title`, `custom_instructions` (prompt), `source_ids`, `site_language`,
+  `download_filename`, `mime_type` (`text/html`), and `artifact_url`
+  (`{base_url}/notebook/{notebook_id}/artifact/{artifact_id}`).
+- **Rename:** `rc3d8d` (`[["artifact_id", "New Title"], [["title"]]]`). Note: Google's server normalizes renamed type-10 Site titles to `<underscored_name>.html` in both `artifact[1]` and `artifact[24][0]` (same behavior in Gemini Notebook's web UI).
+- **Share:** uses notebook-level sharing (`JFMDGd` / `QDyure`) and returns the
+  direct `artifact_url`. There is no standalone public site hosting.
+- **Revise:** not supported (`KmcKPe` does not apply to Sites). Patch small fixes
+  locally in the downloaded `.html`, or regenerate via `R7cb6c` with a full
+  cumulative brief.
+- **Delete:** `V5N4be` (`[[2], "artifact_id"]`).
+
+---
+
 ## Mind Map RPCs
 
 Mind Maps use a **two-step process** with separate Generate and Save RPCs.
@@ -1896,7 +1933,7 @@ null  # Null on success
 | 7 | Infographic | `R7cb6c` |
 | 8 | Slide Deck | `R7cb6c` |
 | 9 | Data Table | `R7cb6c` |
-| 10 | Data Table file export (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` / `.xlsx`), **Interactive Site** (`content_studio_web_craft`: `content[24][5] = [1, focus_prompt, language, true]`, `text/html` / `.html`), or generic Studio file export | `R7cb6c` |
+| 10 | Data Table file export (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` / `.xlsx`), native **Sites** Studio tile (`data-artifact-type="nos_app"`, `content_studio_web_craft`: `content[24][5] = [1, focus_prompt or null, language, true]`, `site_language` at `[24][5][2]`, `text/html` / `.html`, optional prompt with `maxlength="5000"` in web UI, no templates/styles/in-place revise), or generic Studio file export | `R7cb6c` |
 | 11 | Interactive Report (embeds Studio elements; options at index 34) | `R7cb6c` + `v9rmvd` + `rc3d8d`/`Rytqqe` |
 | 12 | Comic (PDF; options at `[38]`, output at `[38][3]`) | `R7cb6c` |
 | N/A | Mind Map | `yyryJe` + `CYK0Xb` (separate RPCs) |

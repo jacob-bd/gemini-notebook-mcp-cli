@@ -834,6 +834,7 @@ class TestComicStatusAndExtraction:
             "pages": None,
             "download_filename": None,
             "mime_type": None,
+            "site_language": None,
             "report_content": None,
             "report_prompt": None,
             "report_language": None,
@@ -987,6 +988,29 @@ class TestInteractiveSiteCore:
             "language": "es",
         }
 
+    def test_create_site_empty_focus_sends_none(self):
+        client = StudioMixin.__new__(StudioMixin)
+        client._call_rpc = MagicMock(return_value=[["site-auto", "Auto Site", 10, None, 2]])
+
+        result = client.create_site(
+            "nb-1",
+            source_ids=["src-1"],
+            language="en",
+            focus_prompt="",
+        )
+
+        content = client._call_rpc.call_args.args[1][2]
+        assert content[24] == [
+            None,
+            None,
+            None,
+            None,
+            None,
+            [1, None, "en", True],
+        ]
+        assert result["artifact_id"] == "site-auto"
+        assert result["type"] == "site"
+
     def test_create_site_requires_sources(self):
         client = StudioMixin.__new__(StudioMixin)
         client._get_all_source_ids = MagicMock(return_value=[])
@@ -1046,14 +1070,18 @@ class TestInteractiveSiteCore:
         assert by_id["site-1"]["title"] == "Math & Brain Arcade"
         assert by_id["site-1"]["status"] == "completed"
         assert by_id["site-1"]["custom_instructions"] == "Build a vibrant kids arcade web app"
+        assert by_id["site-1"]["site_language"] == "en"
+        assert by_id["site-1"]["source_ids"] == ["src-1"]
         assert by_id["site-1"]["download_filename"] == "Math__amp__Brain_Arcade.html"
         assert by_id["site-1"]["mime_type"] == "text/html"
 
         assert by_id["site-2"]["type"] == "site"
         assert by_id["site-2"]["status"] == "queued"
         assert by_id["site-2"]["custom_instructions"] == "Build another app"
+        assert by_id["site-2"]["site_language"] == "en"
 
         assert by_id["xlsx-1"]["type"] == "data_table_xlsx"
+        assert by_id["xlsx-1"]["site_language"] is None
 
     def test_poll_studio_status_classifies_web_craft_site_before_filename_populated(self):
         client = StudioMixin(cookies={"test": "cookie"}, csrf_token="test")
@@ -1072,6 +1100,47 @@ class TestInteractiveSiteCore:
         assert artifacts[0]["title"] == "Kids & Science Lab"
         assert artifacts[0]["status"] == "queued"
         assert artifacts[0]["custom_instructions"] == "Build kids lab"
+        assert artifacts[0]["site_language"] == "en"
+
+    def test_poll_studio_status_extracts_trimmed_site_language_and_sources(self):
+        client = StudioMixin(cookies={"test": "cookie"}, csrf_token="test")
+        raw_site = [None] * 25
+        raw_site[0] = "site-es"
+        raw_site[1] = "Laboratorio"
+        raw_site[2] = 10
+        raw_site[3] = [[["src-a"]], [["src-b"]]]
+        raw_site[4] = 3
+        raw_site[24] = [
+            "Laboratorio.html",
+            "text/html",
+            None,
+            None,
+            None,
+            [1, "   ", " es-419 ", True],
+        ]
+        client._call_rpc = MagicMock(return_value=[[raw_site]])
+
+        (artifact,) = client.poll_studio_status("nb-1")
+
+        assert artifact["type"] == "site"
+        assert artifact["custom_instructions"] is None
+        assert artifact["site_language"] == "es-419"
+        assert artifact["source_ids"] == ["src-a", "src-b"]
+
+    def test_rename_and_delete_site_artifact(self):
+        client = StudioMixin(cookies={"test": "cookie"}, csrf_token="test")
+        client._call_rpc = MagicMock(return_value=[])
+
+        assert client.rename_studio_artifact("site-1", "Renamed Site") is True
+        rpc_id, params = client._call_rpc.call_args.args
+        assert rpc_id == client.RPC_RENAME_ARTIFACT
+        assert params == [["site-1", "Renamed Site"], [["title"]]]
+
+        client._call_rpc.reset_mock()
+        assert client.delete_studio_artifact("site-1", notebook_id="nb-1") is True
+        rpc_id, params = client._call_rpc.call_args.args
+        assert rpc_id == client.RPC_DELETE_STUDIO
+        assert params == [[2], "site-1"]
 
     def test_poll_studio_status_extracts_visual_pages_for_comic_and_slide_deck(self):
         client = StudioMixin(cookies={"test": "cookie"}, csrf_token="test")

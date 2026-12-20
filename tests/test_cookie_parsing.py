@@ -1,6 +1,7 @@
 """Tests for cookie parsing from files (Netscape format support)."""
 
 import json
+import os
 import tempfile
 from pathlib import Path
 
@@ -396,3 +397,62 @@ def test_windows_curl_cookie_file_keeps_actionable_hint(tmp_path):
     with pytest.raises(AuthenticationError) as error:
         parse_cookies_from_file(cookie_file)
     assert "points at a cookie file" in error.value.hint
+
+
+# --- Unreadable / unusual files ---
+
+
+def test_directory_raises_authentication_error(tmp_path):
+    """A directory path gives a clean error, not IsADirectoryError."""
+    with pytest.raises(AuthenticationError, match="is a directory"):
+        parse_cookies_from_file(tmp_path)
+
+
+@pytest.mark.skipif(not Path("/dev/fd").is_dir(), reason="needs /dev/fd")
+def test_pipe_path_is_read():
+    """A pipe such as --file <(pbpaste) or /dev/stdin is read, not rejected."""
+    read_fd, write_fd = os.pipe()
+    try:
+        os.write(write_fd, b"SID=1; HSID=2")
+        os.close(write_fd)
+        write_fd = None
+        assert parse_cookies_from_file(f"/dev/fd/{read_fd}") == {"SID": "1", "HSID": "2"}
+    finally:
+        if write_fd is not None:
+            os.close(write_fd)
+        os.close(read_fd)
+
+
+def test_binary_file_raises_authentication_error(tmp_path):
+    """Non-UTF-8 content gives a clean error, not UnicodeDecodeError."""
+    path = tmp_path / "bin.txt"
+    path.write_bytes(b"\xff\xfe\x00")
+    with pytest.raises(AuthenticationError, match="not valid UTF-8"):
+        parse_cookies_from_file(path)
+
+
+def test_utf8_bom_cookie_header(tmp_path):
+    """A UTF-8 BOM (e.g. from Notepad) does not corrupt the first name."""
+    path = tmp_path / "cookies.txt"
+    path.write_bytes(b"\xef\xbb\xbfSID=1; HSID=2")
+    assert parse_cookies_from_file(path) == {"SID": "1", "HSID": "2"}
+
+
+def test_utf8_bom_json(tmp_path):
+    """A BOM before JSON content still parses."""
+    path = tmp_path / "cookies.json"
+    path.write_bytes(b"\xef\xbb\xbf" + json.dumps({"SID": "1"}).encode())
+    assert parse_cookies_from_file(path) == {"SID": "1"}
+
+
+def test_unreadable_file_raises_authentication_error(tmp_path, monkeypatch):
+    """An OSError while reading gives a clean error, not a raw traceback."""
+    path = tmp_path / "cookies.txt"
+    path.write_text("SID=1")
+
+    def deny(self, *args, **kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(Path, "read_text", deny)
+    with pytest.raises(AuthenticationError, match="Permission denied"):
+        parse_cookies_from_file(path)

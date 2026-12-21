@@ -627,7 +627,13 @@ def _flow_credential_protection() -> int:
     mode = "protected" if choice == protect_label else "file"
     candidates = plain if mode == "protected" else protected
 
-    if mode == "protected" and not auth_storage.keystore_available():
+    available = auth_storage.keystore_available() if mode == "protected" else True
+    if available is None:
+        console.print(
+            "Credential helper unavailable. Install with uv tool, pipx or in a virtual environment. Nothing changed."
+        )
+        return 0
+    if not available:
         console.print(
             "Your OS keystore isn't available right now (locked or not a desktop session). "
             "Nothing changed."

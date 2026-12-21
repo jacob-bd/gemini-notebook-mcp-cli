@@ -1004,8 +1004,13 @@ def test_set_protected_refuses_when_backend_unavailable(tmp_path, monkeypatch):
         json.dumps({"email": "u@example.com"}), encoding="utf-8"
     )
 
+    # A broken helper needs installation guidance, not an unlock prompt.
+    monkeypatch.setattr(CredentialStore, "probe_availability", lambda self: None)
+    with pytest.raises(ServiceError, match="isolated credential helper"):
+        set_storage_mode("protected", profile_name="unavail_prof")
+
     # Simulate unavailable OS store backend (e.g. headless Linux without D-Bus, Windows SSH, locked keychain)
-    monkeypatch.setattr(CredentialStore, "is_available", lambda self: False)
+    monkeypatch.setattr(CredentialStore, "probe_availability", lambda self: False)
 
     # 1. Service layer refusal:
     with pytest.raises(

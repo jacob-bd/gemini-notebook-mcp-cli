@@ -438,6 +438,12 @@ Usually, no prompt appears during normal terminal operations. However, macOS pro
 
 The prompt asks for your **Mac login password**: type it, then click **Always Allow**. If nobody answers within 60 seconds, `nlm` stops waiting and reports "approve the Keychain popup and retry", but the popup stays on screen. Dismiss it, rerun the command, and approve the new prompt.
 
+### Installing for Protected Mode
+
+Use `uv tool install notebooklm-mcp-cli`, pipx, or a dedicated virtual environment. The keystore helper uses Python's isolated mode, which ignores the current project, `PYTHONPATH`, and the Python user site. A package installed only with `pip install --user` will be unavailable to the helper.
+
+If you choose Protected and the helper or keystore is unavailable, login stops without saving credentials. Fix the installation or unlock the keystore and retry. Existing protected profiles stay encrypted.
+
 ### Where Protected Mode Cannot Work
 
 Protected mode requires an active, interactive desktop session with an unlocked OS keystore. Remote and headless sessions cannot use the OS keystore (Keychain on macOS, Credential Manager on Windows). Specifically, it cannot work in:
@@ -466,7 +472,7 @@ User-configured scheduler jobs (`launchd`, `cron`, Windows Task Scheduler runnin
 
 ### Environment Override (`NLM_AUTH_STORAGE`)
 
-You can temporarily force the storage mode for testing using the `NLM_AUTH_STORAGE` environment variable (`file` or `protected`). If `NLM_AUTH_STORAGE` disagrees with the on-disk profile setting, mutating commands (`set` and `resolve`) refuse with an error until the variable is unset.
+You can temporarily force the storage mode for testing using the `NLM_AUTH_STORAGE` environment variable (`file` or `protected`). If `NLM_AUTH_STORAGE` disagrees with the on-disk profile setting, existing-profile login, MCP credential saves, and the `set` and `resolve` commands stop until you unset the variable. To create a protected profile, use `nlm login --storage protected` before saving credentials through MCP.
 
 ---
 

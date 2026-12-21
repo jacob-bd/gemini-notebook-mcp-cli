@@ -207,13 +207,21 @@ def _check_authentication(verbose: bool) -> bool:
 
         from notebooklm_tools.services.auth_storage import CredentialStore
 
-        store = CredentialStore()
         if storage_status["mode"] == "protected":
-            console.print("  Keystore: active (protected mode)")
-        elif store.is_available():
-            console.print("  Keystore: available (run 'nlm auth storage set protected' to protect)")
+            # Loading the profile below checks actual access without a test write.
+            console.print("  Keystore: configured for protected mode")
         else:
-            console.print("  Keystore: unavailable or locked (keeping file mode)")
+            available = CredentialStore().probe_availability()
+            if available is None:
+                console.print(
+                    "  Credential helper unavailable. Install with uv tool, pipx or in a virtual environment."
+                )
+            elif available:
+                console.print(
+                    "  Keystore: available (run 'nlm auth storage set protected' to protect)"
+                )
+            else:
+                console.print("  Keystore: unavailable or locked (keeping file mode)")
 
         if storage_status.get("has_conflict"):
             console.print(

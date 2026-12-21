@@ -263,6 +263,7 @@ def save_tokens_to_cache(
     from notebooklm_tools.core.auth_migration import get_raw_on_disk_storage_mode
     from notebooklm_tools.core.credential_store import get_profile_lock
     from notebooklm_tools.utils.config import (
+        get_auth_storage_mode,
         get_base_default_profile,
         get_config,
         get_profile_dir,
@@ -273,6 +274,13 @@ def save_tokens_to_cache(
 
     with get_profile_lock(target_profile):
         disk_mode = get_raw_on_disk_storage_mode(target_profile)
+        if get_auth_storage_mode(target_profile) != disk_mode:
+            from notebooklm_tools.core.exceptions import AuthenticationError
+
+            raise AuthenticationError(
+                message="NLM_AUTH_STORAGE disagrees with the profile's storage mode. No login was saved.",
+                hint="Unset NLM_AUTH_STORAGE and configure the profile with nlm login before retrying.",
+            )
         # File-mode profiles have no encrypted envelope revision. Compare the
         # complete saved auth state while holding the same profile write lock.
         if disk_mode == "file" and expected_file_fingerprint is not None:
@@ -680,6 +688,7 @@ class AuthManager:
         base_host: str | None = None,
         browser_backend: str | None = None,
         expected_revision: str | None = None,
+        require_protected: bool = False,
     ) -> Profile:
         """Save credentials to the current profile.
 
@@ -700,6 +709,14 @@ class AuthManager:
         from notebooklm_tools.utils.config import safe_mkdir
 
         with get_profile_lock(self.profile_name):
+            # Check raw mode strictly UNDER THE LOCK
+            mode = get_raw_on_disk_storage_mode(self.profile_name)
+            if require_protected and mode != "protected":
+                raise AuthenticationError(
+                    message="Protected storage is no longer enabled. No login was saved.",
+                    hint="Check the profile with nlm auth storage status before retrying.",
+                )
+
             # Guard: check for account mismatch before overwriting
             if not force and email and self.metadata_file.exists():
                 try:
@@ -733,9 +750,6 @@ class AuthManager:
                 email = preserved_metadata.get("email")
             if browser_backend is None:
                 browser_backend = preserved_metadata.get("browser_backend")
-
-            # Check raw mode strictly UNDER THE LOCK
-            mode = get_raw_on_disk_storage_mode(self.profile_name)
 
             if mode == "protected":
                 # Strip secrets from preserved metadata
@@ -951,7 +965,7 @@ class AuthManager:
             return []
         return [d.name for d in profiles_dir.iterdir() if d.is_dir()]
 
-    def login_with_file(self, file_path: str | Path) -> Profile:
+    def login_with_file(self, file_path: str | Path, *, require_protected: bool = False) -> Profile:
         """Parse cookies from file and save to profile."""
         from urllib.parse import urlparse
 
@@ -987,7 +1001,9 @@ class AuthManager:
             responses += 1
             final_host = urlparse(str(response.url)).hostname or ""
             if response.status_code == 200 and final_host in _ALLOWED_BASE_HOSTS:
-                return self.save_profile(cookies, base_host=final_host)
+                return self.save_profile(
+                    cookies, base_host=final_host, require_protected=require_protected
+                )
 
         if responses == 0:
             raise AuthenticationError(

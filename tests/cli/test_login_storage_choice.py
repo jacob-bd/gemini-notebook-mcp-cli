@@ -98,14 +98,6 @@ def test_unprotectable_name_can_stay_plain_under_its_own_name(monkeypatch):
     assert choice == main.StorageChoice("file", True, True)
 
 
-def test_unprotectable_name_but_keystore_locked_falls_back_to_plain(monkeypatch, capsys):
-    _answer(monkeypatch, 1)
-    monkeypatch.setattr(f"{ST}.keystore_available", lambda: False)
-    choice = main._choose_storage_mode("my work", None)
-    assert choice == main.StorageChoice("file", False, True)
-    assert "keystore isn't available" in capsys.readouterr().out
-
-
 def test_unprotectable_name_with_no_usable_suggestion_is_plain_without_asking(monkeypatch, capsys):
     _never_ask(monkeypatch)
     assert main._choose_storage_mode("@@@", None) == main.StorageChoice("file", False, True)
@@ -124,11 +116,24 @@ def test_suggested_name_that_already_exists_is_not_offered(monkeypatch):
     assert main._choose_storage_mode("my work", None).mode == "file"
 
 
-def test_picked_protected_but_keystore_locked_falls_back_unrecorded(monkeypatch, capsys):
+@pytest.mark.parametrize("profile", ["work", "my work"])
+def test_protected_choice_stops_before_login_if_unavailable(monkeypatch, profile):
     _answer(monkeypatch, 1)
     monkeypatch.setattr(f"{ST}.keystore_available", lambda: False)
-    assert main._choose_storage_mode("work", None) == main.StorageChoice("file", False, True)
-    assert "keystore isn't available" in capsys.readouterr().out
+    monkeypatch.setattr(
+        "notebooklm_tools.utils.config.check_migration_sources",
+        lambda: {"chrome_profiles": []},
+    )
+    monkeypatch.setattr(
+        "notebooklm_tools.utils.auth_browser.extract_cookies_via_browser",
+        lambda **kwargs: pytest.fail("must stop before browser login"),
+    )
+    result = CliRunner().invoke(main.app, ["login", "--profile", profile])
+    assert result.exit_code == 1
+    assert "No login was saved" in result.output
+    for name in (profile, "my-work"):
+        assert get_protect_answer(name) is None
+        assert not get_profile_dir(name, create=False).exists()
 
 
 # --- the real prompt (no typer.prompt stub) -----------------------------------
@@ -320,3 +325,52 @@ def test_login_with_unprotectable_name_uses_the_suggested_name_end_to_end(monkey
     assert not get_profile_dir("my work", create=False).exists()
     assert get_protect_answer("my-work") == "yes"
     assert "Profile: my-work" in result.output
+
+
+@pytest.mark.parametrize("existing", [True, False])
+def test_manual_protected_login_checks_helper_before_import(monkeypatch, existing):
+    if existing:
+        main._save_with_storage_choice(
+            "work", main.StorageChoice("protected", True, True), _save_work
+        )
+    else:
+        monkeypatch.setenv("NLM_AUTH_STORAGE", "protected")
+    monkeypatch.setattr(f"{ST}.keystore_available", lambda: None)
+    monkeypatch.setattr(
+        AuthManager, "login_with_file", lambda *a, **kw: pytest.fail("must not import")
+    )
+    result = CliRunner().invoke(
+        main.app, ["login", "--profile", "work", "--manual", "--file", "unused"]
+    )
+    assert result.exit_code == 1
+    assert "isolated credential helper" in " ".join(result.output.split())
+    pdir = get_profile_dir("work", create=False)
+    assert not (pdir / "cookies.json").exists()
+    assert (pdir / "credentials.enc").exists() == existing
+
+
+def test_protected_env_cannot_reuse_plain_profile(monkeypatch):
+    _save_work()
+    monkeypatch.setenv("NLM_AUTH_STORAGE", "protected")
+    with pytest.raises(typer.Exit):
+        main._choose_storage_mode("work", None)
+
+
+def test_protected_save_refuses_missing_storage_marker():
+    from notebooklm_tools.core.exceptions import AuthenticationError
+
+    with pytest.raises(AuthenticationError, match="No login was saved"):
+        AuthManager("work").save_profile(cookies={"SID": "test"}, require_protected=True)
+    assert not get_profile_dir("work", create=False).exists()
+
+
+def test_helper_failure_during_save_rolls_back_and_hides_details():
+    from notebooklm_tools.core.credential_backend_worker import HelperUnavailableError
+
+    def fail():
+        raise HelperUnavailableError("internal details")
+
+    with pytest.raises(NLMError, match="Could not save the login securely") as exc:
+        main._save_with_storage_choice("work", main.StorageChoice("protected", True, True), fail)
+    assert "internal details" not in str(exc.value)
+    assert not get_profile_dir("work", create=False).exists()

@@ -77,7 +77,10 @@ def test_login_uses_valid_saved_profile_without_opening_browser(monkeypatch):
     assert "Notebooks found: 3" in result.output
 
 
-def test_login_force_bypasses_saved_profile_validation(monkeypatch, tmp_path):
+@pytest.mark.parametrize("mode", ["protected", "file"])
+def test_login_force_bypasses_saved_profile_validation(monkeypatch, tmp_path, mode):
+    monkeypatch.setattr("notebooklm_tools.utils.config.get_auth_storage_mode", lambda profile: mode)
+    monkeypatch.setattr("notebooklm_tools.services.auth_storage.keystore_available", lambda: True)
     validate_calls = []
     save_calls = []
 
@@ -116,6 +119,7 @@ def test_login_force_bypasses_saved_profile_validation(monkeypatch, tmp_path):
     assert validate_calls == []
     assert save_calls == [
         {
+            "require_protected": mode == "protected",
             "cookies": {"SID": "sid"},
             "csrf_token": "csrf",
             "session_id": "session",

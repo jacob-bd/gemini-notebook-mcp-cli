@@ -806,12 +806,12 @@ def saved_profile_names() -> list[str]:
     return sorted(n for n in AuthManager.list_profiles() if AuthManager(n).profile_exists())
 
 
-def keystore_available() -> bool:
-    """Fresh keystore probe (writes and deletes a throwaway entry). Call only right before
+def keystore_available() -> bool | None:
+    """Fresh keystore probe. None means the isolated helper failed. Call only right before
     an explicit, user-requested protect action — never from listing or status code."""
     from notebooklm_tools.core.credential_store import CredentialStore
 
-    return CredentialStore().is_available()
+    return CredentialStore().probe_availability()
 
 
 def record_protect_choice(profile_name: str, protected: bool) -> None:

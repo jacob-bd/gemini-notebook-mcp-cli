@@ -24,6 +24,19 @@ jobs:
       - name: Run ruff format check
         run: uv run --dev ruff format --check .
 
+  credential-helper:
+    name: Installed credential helper (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - name: Verify isolation and login behavior from a non-editable install
+        run: uv run --refresh-package notebooklm-mcp-cli --isolated --no-editable --dev pytest tests/core/test_credential_backend_worker.py tests/cli/test_login_storage_choice.py -q
+
   test:
     name: Run tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

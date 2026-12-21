@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.1] - 2026-12-21
+
+### Security
+
+- **High severity (CVSS 7.0)**. Versions 0.14.0 through 0.21.0 could run Python code from an untrusted project when the CLI or MCP server started its credential helper. This could expose the key protecting a saved Google login. File mode could also start the helper when checking whether to offer protection. The helper now runs in isolation outside the project's working directory. See [GHSA-q56g-hvqw-f948](https://github.com/jacob-bd/gemini-notebook-mcp-cli/security/advisories/GHSA-q56g-hvqw-f948).
+- **Protected login now stops if protection is unavailable.** The CLI checks before opening the browser or importing a cookie file and verifies the storage mode again before saving. MCP credential saves stop if the requested mode conflicts with the profile's saved mode.
+
+### Credits
+
+Thanks to Aman Verma (WSU, [@amanverma-wsu](https://github.com/amanverma-wsu)), Swarn Priya (WSU, [@swarnpriya](https://github.com/swarnpriya)), Peng Gao (VT, [@gaopeng32](https://github.com/gaopeng32)), and Basavesh Ammanaghatta Shivakumar (WSU, [@basavesh](https://github.com/basavesh)) for privately reporting this vulnerability.
+
 ## [0.21.0] - 2026-12-20
 
 ### Added

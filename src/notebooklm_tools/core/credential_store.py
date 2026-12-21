@@ -682,21 +682,35 @@ class CredentialStore:
         Used by explicit actions: set protected, resolve, refresh preflight, doctor.
         Executes a throwaway write-read-delete probe (__nlm_probe__<random>) under bounded timeout.
         """
+        return self.probe_availability() is True
+
+    def probe_availability(self) -> bool | None:
+        """None means the helper failed, so we cannot cache a keystore result."""
+        from notebooklm_tools.core.credential_backend_worker import (
+            HelperLaunchError,
+            HelperUnavailableError,
+        )
+
+        probe_account = None
         try:
             backend_id = self._worker.identify()
             if not backend_id or backend_id == "unsupported":
                 return False
-        except Exception:
-            return False
-
-        probe_account = f"__nlm_probe__{secrets.token_hex(6)}"
-        try:
-            return bool(self._worker.probe(self._service_name, probe_account))
+            probe_account = f"__nlm_probe__{secrets.token_hex(6)}"
+            return self._worker.probe(self._service_name, probe_account)
+        except HelperLaunchError:
+            # No child ran. A failed response or timeout, however, may
+            # have left a probe item behind and still needs cleanup.
+            probe_account = None
+            return None
+        except HelperUnavailableError:
+            return None
         except Exception:
             return False
         finally:
-            with contextlib.suppress(Exception):
-                self._worker.delete_password(self._service_name, probe_account)
+            if probe_account:
+                with contextlib.suppress(Exception):
+                    self._worker.delete_password(self._service_name, probe_account)
 
     def should_offer_protection(self, profile_name: str | None = None) -> bool:
         """Determine whether to invite the user to enable Protected mode.
@@ -736,7 +750,9 @@ class CredentialStore:
             return cached
 
         # 4. Real probe at most once per install
-        available = self.is_available()
+        available = self.probe_availability()
+        if available is None:
+            return False
         cache_probe_result(available, storage_dir=self._storage_dir)
         return available
 

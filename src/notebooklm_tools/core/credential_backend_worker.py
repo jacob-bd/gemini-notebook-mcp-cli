@@ -27,6 +27,14 @@ DEFAULT_TIMEOUT_DESKTOP = 60.0
 DEFAULT_TIMEOUT_HEADLESS = 10.0
 
 
+class HelperUnavailableError(BackendUnavailableError):
+    """The helper failed to start or return a valid response."""
+
+
+class HelperLaunchError(HelperUnavailableError):
+    """No helper process was started, so no keystore cleanup is needed."""
+
+
 class BackendTimeoutError(CredentialStoreError):
     """Raised when an OS credential store operation times out."""
 
@@ -225,29 +233,35 @@ class CredentialWorkerClient:
             executor.shutdown(wait=False)
 
     def _execute_in_helper(self, request: dict[str, Any]) -> Any:
+        # Never resolve imports from the caller's project, PYTHONPATH or user site.
+        # Keep the venv executable path intact, even when it is a symlink.
+        if not sys.executable or not os.path.isabs(sys.executable):
+            raise HelperLaunchError("An absolute Python executable is required")
         cmd = self._helper_cmd or [
             sys.executable,
+            "-I",
+            "-X",
+            "utf8",
             "-m",
             "notebooklm_tools.core.credential_backend_worker",
         ]
-
-        # Preserve test isolation in child processes
-        env = os.environ.copy()
-        proc = subprocess.Popen(
-            cmd,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            env=env,
-        )
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=os.path.dirname(sys.executable),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                encoding="utf-8",
+                errors="replace",
+            )
+        except OSError as exc:
+            raise HelperLaunchError("Cannot start the credential helper") from exc
         self._last_helper_proc = proc
 
         input_data = json.dumps(request) + "\n"
         try:
-            stdout_data, stderr_data = proc.communicate(
-                input=input_data, timeout=self._timeout_seconds
-            )
+            stdout_data, _ = proc.communicate(input=input_data, timeout=self._timeout_seconds)
         except subprocess.TimeoutExpired as exc:
             proc.terminate()
             try:
@@ -272,7 +286,12 @@ class CredentialWorkerClient:
             except json.JSONDecodeError:
                 response = None
 
-        if response is not None and not response.get("ok"):
+        if not isinstance(response, dict) or not isinstance(response.get("ok"), bool):
+            raise HelperUnavailableError(
+                "The isolated credential helper did not respond correctly. "
+                "Install with uv tool, pipx or in a virtual environment."
+            )
+        if not response["ok"]:
             err_type = response.get("error_type", "")
             if err_type == "RealCredentialStoreAccessAttemptedError":
                 raise RealCredentialStoreAccessAttemptedError(
@@ -290,22 +309,9 @@ class CredentialWorkerClient:
                 raise BackendUnavailableError("OS credential store is unavailable or locked")
             raise BackendUnavailableError("Credential store operation failed")
 
-        if proc.returncode != 0:
-            err_line = stderr_data.strip() if stderr_data else ""
-            if "RealCredentialStoreAccessAttemptedError" in err_line:
-                raise RealCredentialStoreAccessAttemptedError(
-                    "Real credential store access attempted in test"
-                )
-            if "KeystoreItemTooLargeError" in err_line:
-                raise KeystoreItemTooLargeError("Keystore item exceeds maximum allowed length")
-            raise BackendUnavailableError("Credential store helper process failed")
-
-        if response is None:
-            raise BackendUnavailableError(
-                "Invalid response received from credential helper process"
-            )
-
-        return response.get("result")
+        if proc.returncode != 0 or "result" not in response:
+            raise HelperUnavailableError("Credential store helper process failed")
+        return response["result"]
 
 
 def _run_worker_loop() -> int:
@@ -337,7 +343,6 @@ def _run_worker_loop() -> int:
             backend.delete_password(service, account)
         elif op == "ensure_key":
             from notebooklm_tools.core.credential_store import (
-                BackendUnavailableError,
                 MissingKeyError,
                 get_current_backend_id,
             )

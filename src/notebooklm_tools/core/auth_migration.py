@@ -433,7 +433,13 @@ def migrate_profile_to_protected(profile_name: str) -> dict[str, Any]:
     store = CredentialStore()
 
     # Preflight keystore access
-    if not store.is_available():
+    available = store.probe_availability()
+    if available is None:
+        raise BackendUnavailableError(
+            "Cannot run the isolated credential helper. "
+            "Install with uv tool, pipx or in a virtual environment."
+        )
+    if not available:
         raise BackendUnavailableError(
             "Cannot enable protected mode: OS credential store is unavailable or locked.\n"
             "Remote/SSH sessions can't use the OS keystore (Keychain on macOS, Credential Manager on Windows). "

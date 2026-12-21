@@ -542,3 +542,14 @@ def test_corrupt_config_clean_error_in_mcp_and_cli(tmp_path, monkeypatch):
     assert "✗ Error: Corrupt configuration file" in cli_proc.stdout
     assert "Traceback" not in cli_proc.stderr
     assert "Traceback" not in cli_proc.stdout
+
+
+def test_protected_env_refuses_plain_cache_and_root_mirror(tmp_path, monkeypatch):
+    from notebooklm_tools.core.exceptions import AuthenticationError
+
+    monkeypatch.setenv("NLM_AUTH_STORAGE", "protected")
+    tokens = AuthTokens(cookies={"SID": "test"}, csrf_token="", session_id="")
+    with pytest.raises(AuthenticationError, match="NLM_AUTH_STORAGE disagrees"):
+        save_tokens_to_cache(tokens, profile_name="default")
+    assert not (tmp_path / "auth.json").exists()
+    assert not (tmp_path / "profiles" / "default" / "cookies.json").exists()

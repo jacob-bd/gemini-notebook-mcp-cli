@@ -129,7 +129,7 @@ class TestAddSource:
         add_source(mock_client, "nb-1", "file", file_path="/outside/doc.pdf")
 
         mock_client.add_file.assert_called_once_with(
-            "nb-1", "/outside/doc.pdf", wait=False, wait_timeout=120.0
+            "nb-1", str(Path("/outside/doc.pdf").resolve()), wait=False, wait_timeout=120.0
         )
 
     def test_add_file_source_passes_canonical_resolved_path(self, mock_client, tmp_path):

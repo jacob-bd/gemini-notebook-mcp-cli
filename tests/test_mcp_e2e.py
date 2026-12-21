@@ -235,7 +235,9 @@ class TestMCPSharingTools:
     def test_notebook_share_public_toggle(self, mcp_tools, test_notebook):
         """Test enabling/disabling public link."""
         # Enable
-        result = mcp_tools["sharing"].notebook_share_public(test_notebook, is_public=True)
+        result = mcp_tools["sharing"].notebook_share_public(
+            test_notebook, is_public=True, confirm=True
+        )
         assert result["status"] == "success"
         assert result["is_public"] is True
         assert "public_link" in result

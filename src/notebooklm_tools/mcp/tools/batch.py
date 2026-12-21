@@ -24,7 +24,7 @@ def batch(
     - add_source: Add the same source URL to multiple notebooks
     - create: Create multiple notebooks at once
     - delete: Delete multiple notebooks (IRREVERSIBLE, requires confirm=True)
-    - studio: Generate studio artifacts across multiple notebooks
+    - studio: Generate studio artifacts across multiple notebooks (requires confirm=True)
 
     Args:
         action: Operation to perform (query, add_source, create, delete, studio)
@@ -35,7 +35,7 @@ def batch(
         notebook_names: Comma-separated notebook names or IDs
         tags: Comma-separated tags to select notebooks
         all: Apply to ALL notebooks
-        confirm: Must be True for delete action
+        confirm: Must be True for delete and studio actions
     """
     try:
         names = (
@@ -83,8 +83,24 @@ def batch(
             return {"status": "success", **result}
 
         elif action == "studio":
+            batch_service.validate_batch_studio_artifact_type(artifact_type)
+            if not confirm:
+                return {
+                    "status": "confirmation_required",
+                    "action": "studio",
+                    "artifact_type": artifact_type,
+                    "notebook_names": names,
+                    "tags": tag_list,
+                    "all": all,
+                    "message": (
+                        "Batch studio generation consumes AI quota across multiple notebooks. "
+                        "Ask the user to confirm before setting confirm=True."
+                    ),
+                }
             client = get_client()
-            result = batch_service.batch_studio(client, artifact_type, names, tag_list, all)
+            result = batch_service.batch_studio(
+                client, artifact_type, names, tag_list, all, confirm=True
+            )
             return {"status": "success", **result}
 
         else:

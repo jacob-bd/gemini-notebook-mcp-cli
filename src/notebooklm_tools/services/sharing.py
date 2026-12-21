@@ -149,12 +149,75 @@ def get_share_status(
         raise ServiceError(f"Failed to get share status: {e}") from e
 
 
+def validate_invite_params(email: str, role: str = "viewer") -> tuple[str, str]:
+    """Validate and normalize single collaborator invitation parameters.
+
+    Returns:
+        Tuple of ``(clean_email, clean_role)``.
+
+    Raises:
+        ValidationError: If email is empty or role is not ``viewer``/``editor``.
+    """
+    clean_email = email.strip() if isinstance(email, str) else ""
+    if not clean_email:
+        raise ValidationError(
+            "Empty email address.",
+            user_message="Email address must not be empty.",
+        )
+    clean_role = role.strip().lower() if isinstance(role, str) else ""
+    if clean_role not in ("viewer", "editor"):
+        raise ValidationError(
+            f"Invalid role '{role}'. Must be 'viewer' or 'editor'.",
+            user_message=f"Role must be 'viewer' or 'editor' (got '{role}')",
+        )
+    return clean_email, clean_role
+
+
+def validate_bulk_recipients(recipients: list[dict]) -> list[RecipientInfo]:
+    """Validate and normalize bulk collaborator recipient entries.
+
+    Raises:
+        ValidationError: If recipients list is empty, an entry is invalid,
+            an email is empty, or a role is not ``viewer``/``editor``.
+    """
+    if not recipients:
+        raise ValidationError(
+            "Recipients list is empty.",
+            user_message="You must provide at least one email address.",
+        )
+
+    cleaned_recipients: list[RecipientInfo] = []
+    for recipient in recipients:
+        if not isinstance(recipient, dict):
+            raise ValidationError(
+                "Invalid recipient entry; expected a dict with 'email'.",
+                user_message="Each recipient must be an object with an 'email' field.",
+            )
+        raw_email = recipient.get("email", "")
+        email = raw_email.strip() if isinstance(raw_email, str) else ""
+        if not email:
+            raise ValidationError(
+                "Empty email in recipients list.",
+                user_message="Each recipient must have a non-empty email address.",
+            )
+        raw_role = recipient.get("role", "viewer")
+        role = raw_role.strip().lower() if isinstance(raw_role, str) else ""
+        if role not in ("viewer", "editor"):
+            raise ValidationError(
+                f"Invalid role '{raw_role}' for {email}. Must be 'viewer' or 'editor'.",
+                user_message=f"Role must be 'viewer' or 'editor' (got '{raw_role}' for {email})",
+            )
+        cleaned_recipients.append({"email": email, "role": role})
+    return cleaned_recipients
+
+
 def set_public_access(
     client: NotebookLMClient,
     notebook_id: str,
     is_public: bool,
     *,
     artifact_id: str | None = None,
+    confirm: bool = False,
 ) -> PublicAccessResult:
     """Enable or disable public link access (optionally returning a direct artifact link).
 
@@ -163,13 +226,22 @@ def set_public_access(
         notebook_id: Notebook UUID
         is_public: True to enable, False to disable
         artifact_id: Optional studio artifact UUID to return its direct share URL
+        confirm: Must be True when enabling public access (is_public=True).
+            Disabling public access (is_public=False) does not require confirmation.
 
     Returns:
         PublicAccessResult with link info
 
     Raises:
+        ValidationError: If is_public=True and confirm is not True
         ServiceError: If the API call fails
     """
+    if is_public and not confirm:
+        raise ValidationError(
+            "Enabling public access requires confirm=True.",
+            user_message="Enabling public link access requires explicit confirmation (confirm=True).",
+        )
+
     try:
         result = client.set_public_access(notebook_id, is_public)
         clean_aid = artifact_id.strip() if isinstance(artifact_id, str) else ""
@@ -212,6 +284,7 @@ def invite_collaborator(
     role: str = "viewer",
     *,
     artifact_id: str | None = None,
+    confirm: bool = False,
 ) -> InviteResult:
     """Invite a collaborator by email.
 
@@ -221,29 +294,31 @@ def invite_collaborator(
         email: Email address to invite
         role: "viewer" or "editor"
         artifact_id: Optional studio artifact UUID to include its direct share URL
+        confirm: Must be True after user approval
 
     Returns:
         InviteResult with invitation details
 
     Raises:
-        ValidationError: If role is invalid
+        ValidationError: If email/role is invalid or confirm is not True
         ServiceError: If invitation fails
     """
-    clean_role = role.lower()
-    if clean_role not in ("viewer", "editor"):
+    clean_email, clean_role = validate_invite_params(email, role)
+
+    if not confirm:
         raise ValidationError(
-            f"Invalid role '{role}'. Must be 'viewer' or 'editor'.",
-            user_message=f"Role must be 'viewer' or 'editor' (got '{role}')",
+            "Inviting a collaborator requires confirm=True.",
+            user_message="Inviting a collaborator requires explicit confirmation (confirm=True).",
         )
 
     try:
-        result = client.add_collaborator(notebook_id, email, clean_role)
+        result = client.add_collaborator(notebook_id, clean_email, clean_role)
         if result:
             payload: InviteResult = {
                 "notebook_id": notebook_id,
-                "email": email,
+                "email": clean_email,
                 "role": clean_role,
-                "message": f"Invited {email} as {clean_role}.",
+                "message": f"Invited {clean_email} as {clean_role}.",
             }
             clean_aid = artifact_id.strip() if isinstance(artifact_id, str) else ""
             if clean_aid:
@@ -269,6 +344,7 @@ def invite_collaborators_bulk(
     recipients: list[dict],
     *,
     artifact_id: str | None = None,
+    confirm: bool = False,
 ) -> BulkInviteResult:
     """Invite multiple collaborators in a single API call.
 
@@ -278,36 +354,22 @@ def invite_collaborators_bulk(
         recipients: List of dicts, each with 'email' (str) and optional 'role' (str).
                     Role defaults to 'viewer' if not specified.
         artifact_id: Optional studio artifact UUID to include its direct share URL
+        confirm: Must be True after user approval
 
     Returns:
         BulkInviteResult with invitation summary
 
     Raises:
-        ValidationError: If recipients list is empty or any role is invalid
+        ValidationError: If recipients list is empty, any role is invalid, or confirm is not True
         ServiceError: If the API call fails
     """
-    if not recipients:
-        raise ValidationError(
-            "Recipients list is empty.",
-            user_message="You must provide at least one email address.",
-        )
+    cleaned_recipients = validate_bulk_recipients(recipients)
 
-    # Validate all roles upfront before making the API call
-    cleaned_recipients: list[RecipientInfo] = []
-    for recipient in recipients:
-        email = recipient.get("email", "").strip()
-        if not email:
-            raise ValidationError(
-                "Empty email in recipients list.",
-                user_message="Each recipient must have a non-empty email address.",
-            )
-        role = recipient.get("role", "viewer").lower()
-        if role not in ("viewer", "editor"):
-            raise ValidationError(
-                f"Invalid role '{role}' for {email}. Must be 'viewer' or 'editor'.",
-                user_message=f"Role must be 'viewer' or 'editor' (got '{role}' for {email})",
-            )
-        cleaned_recipients.append({"email": email, "role": role})
+    if not confirm:
+        raise ValidationError(
+            "Bulk collaborator invitation requires confirm=True.",
+            user_message="Inviting multiple collaborators requires explicit confirmation (confirm=True).",
+        )
 
     try:
         result = client.add_collaborators_bulk(notebook_id, cleaned_recipients)

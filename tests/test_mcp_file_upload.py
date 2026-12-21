@@ -33,12 +33,18 @@ class TestMCPSourceAddFile:
             _utils.reset_client()
             with patch("notebooklm_tools.mcp.tools.sources.get_client", return_value=mock_client):
                 result = sources.source_add(
-                    notebook_id="test-notebook-123", source_type="file", file_path=temp_path
+                    notebook_id="test-notebook-123",
+                    source_type="file",
+                    file_path=temp_path,
+                    confirm=True,
                 )
 
-            # Verify client.add_file was called with correct args
+            # Verify client.add_file was called with canonical resolved path
             mock_client.add_file.assert_called_once_with(
-                "test-notebook-123", temp_path, wait=False, wait_timeout=120.0
+                "test-notebook-123",
+                str(Path(temp_path).resolve()),
+                wait=False,
+                wait_timeout=120.0,
             )
 
             # Verify return value
@@ -79,6 +85,7 @@ class TestMCPSourceAddFile:
                 notebook_id="test-notebook",
                 source_type="file",
                 file_path=str(requested_path),
+                confirm=True,
             )
 
         assert result["status"] == "error"

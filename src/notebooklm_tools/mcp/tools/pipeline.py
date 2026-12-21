@@ -13,14 +13,19 @@ def pipeline(
     input_url: str = "",
     description: str = "",
     steps: list[dict] | None = None,
+    confirm: bool = False,
+    overwrite: bool = False,
 ) -> ResultDict:
     """Manage and execute multi-step notebook pipelines.
 
     Actions:
-    - run: Execute a pipeline on a notebook
+    - run: Execute a pipeline on a notebook (requires confirm=True if the pipeline
+      includes any studio_create step)
     - list: List all available pipelines (builtin and user-defined)
     - create: Save a user-defined pipeline (pipeline_name + steps; each step is
-      {"action": <tool name>, "params": {...}})
+      {"action": <tool name>, "params": {...}}). Destructive actions
+      (notebook_delete) and guided-only Studio types (comic, site,
+      interactive_report, Interactive reports, immersive audio) are not supported.
 
     Args:
         action: Operation to perform (run, list, create)
@@ -29,6 +34,8 @@ def pipeline(
         input_url: URL variable for pipelines that need it (replaces $INPUT_URL)
         description: Pipeline description (for action=create)
         steps: Step definitions (required for action=create)
+        confirm: Must be True to run pipelines that include Studio generation steps
+        overwrite: Must be True to replace an existing user-defined pipeline (for action=create)
     """
     try:
         if action == "run":
@@ -36,11 +43,25 @@ def pipeline(
                 return {"status": "error", "error": "notebook_id is required for action=run"}
             if not pipeline_name:
                 return error_result("pipeline_name is required for action=run")
-            client = get_client()
             variables: dict[str, str] = {}
             if input_url:
                 variables["INPUT_URL"] = input_url
-            result = pipeline_service.pipeline_run(client, notebook_id, pipeline_name, variables)
+            preview = pipeline_service.inspect_pipeline_confirmation(pipeline_name, variables)
+            if preview["requires_confirmation"] and not confirm:
+                return {
+                    "status": "confirmation_required",
+                    "pipeline_name": pipeline_name,
+                    "notebook_id": notebook_id,
+                    "studio_steps": preview["studio_steps"],
+                    "message": (
+                        f"Pipeline '{pipeline_name}' includes Studio generation steps. "
+                        "Ask the user to confirm before setting confirm=True."
+                    ),
+                }
+            client = get_client()
+            result = pipeline_service.pipeline_run(
+                client, notebook_id, pipeline_name, variables, confirm=confirm
+            )
             return {"status": "success", **result}
 
         elif action == "list":
@@ -56,7 +77,9 @@ def pipeline(
                 return error_result("pipeline_name is required for action=create")
             if not steps:
                 return error_result("steps is required for action=create")
-            result = pipeline_service.pipeline_create(pipeline_name, description, steps)
+            result = pipeline_service.pipeline_create(
+                pipeline_name, description, steps, overwrite=overwrite
+            )
             return {"status": "success", **result}
 
         else:

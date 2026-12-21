@@ -135,7 +135,7 @@ def delete_notebook(
 
     try:
         with get_client(profile) as client:
-            result = notebooks_service.delete_notebook(client, notebook_id)
+            result = notebooks_service.delete_notebook(client, notebook_id, confirm=True)
 
         if json_output:
             get_formatter(detect_output_format(True), console).format_item(result)

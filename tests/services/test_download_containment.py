@@ -142,6 +142,10 @@ class TestCliBehaviourUnchanged:
         with pytest.raises(ValidationError):
             validate_output_path(str(fake_home / ".ssh" / "artifact.md"))
 
+    def test_denylist_blocks_app_storage_dir(self, fake_home):
+        with pytest.raises(ValidationError):
+            validate_output_path(str(fake_home / ".notebooklm-mcp-cli" / "artifact.md"))
+
     @pytest.mark.parametrize("relative", [".zshenv", ".netrc", ".codex/AGENTS.md"])
     def test_denylist_now_also_covers_the_reported_paths(self, fake_home, relative):
         with pytest.raises(ValidationError):

@@ -221,9 +221,22 @@ def batch_delete(
         return {"operation": "batch_delete", "items": [], "total": 0, "succeeded": 0, "failed": 0}
 
     def delete_fn(nb_id, nb_title):
-        return notebooks_service.delete_notebook(client, nb_id)
+        return notebooks_service.delete_notebook(client, nb_id, confirm=True)
 
     return _run_batch("batch_delete", targets, delete_fn, max_concurrent)
+
+
+_BLOCKED_STUDIO_ARTIFACT_TYPES = frozenset({"comic", "site", "interactive_report"})
+
+
+def validate_batch_studio_artifact_type(artifact_type: str) -> None:
+    """Reject Studio artifact types that require guided confirmation."""
+    normalized = artifact_type.strip().lower() if isinstance(artifact_type, str) else ""
+    if normalized in _BLOCKED_STUDIO_ARTIFACT_TYPES:
+        # Rejected before confirmation or target resolution so no API call is made.
+        raise ValidationError(
+            f"{artifact_type} creation is not supported in batch/pipeline; use studio_create with confirm.",
+        )
 
 
 def batch_studio(
@@ -232,6 +245,7 @@ def batch_studio(
     notebook_names: list[str] | None = None,
     tags: list[str] | None = None,
     all_notebooks: bool = False,
+    confirm: bool = False,
     max_concurrent: int = 2,
 ) -> BatchResult:
     """Generate studio artifacts across multiple notebooks.
@@ -242,12 +256,18 @@ def batch_studio(
         notebook_names: Target notebooks
         tags: Select by tags
         all_notebooks: All notebooks
+        confirm: Must be True (safety check for AI quota consumption)
         max_concurrent: Max parallel (lower for heavy ops)
     """
-    if artifact_type in ("comic", "site"):
-        # Rejected before target resolution so no API call is made.
+    validate_batch_studio_artifact_type(artifact_type)
+
+    if not confirm:
         raise ValidationError(
-            f"{artifact_type} creation is not supported in batch/pipeline; use studio_create with confirm.",
+            "Batch studio generation requires confirm=True.",
+            user_message=(
+                "Batch studio generation consumes AI quota across multiple notebooks. "
+                "Set confirm=True after user approval."
+            ),
         )
 
     targets = _resolve_targets(client, notebook_names, tags, all_notebooks)

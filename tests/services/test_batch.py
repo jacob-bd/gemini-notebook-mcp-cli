@@ -118,30 +118,78 @@ class TestBatchDelete:
 
 
 class TestBatchStudio:
+    def test_studio_requires_confirm(self, mock_client):
+        with patch("notebooklm_tools.services.batch.studio_service") as mock_studio:
+            with pytest.raises(ValidationError, match="confirm=True"):
+                batch_studio(mock_client, "audio", all_notebooks=True, confirm=False)
+            mock_studio.create_artifact.assert_not_called()
+        mock_client.list_notebooks.assert_not_called()
+
     def test_studio_all(self, mock_client):
         with patch("notebooklm_tools.services.batch.studio_service") as mock_studio:
             mock_studio.create_artifact.return_value = {"artifact_id": "art-1"}
-            result = batch_studio(mock_client, "audio", all_notebooks=True)
+            result = batch_studio(mock_client, "audio", all_notebooks=True, confirm=True)
             assert result["total"] == 2
             assert result["operation"] == "batch_studio"
 
     def test_no_targets(self, mock_client):
         mock_client.list_notebooks.return_value = []
-        result = batch_studio(mock_client, "audio", all_notebooks=True)
+        result = batch_studio(mock_client, "audio", all_notebooks=True, confirm=True)
         assert result["total"] == 0
 
 
-def test_studio_rejects_comic_before_any_api_call(mock_client):
+@pytest.mark.parametrize("blocked_type", ["comic", "site", "interactive_report"])
+def test_studio_rejects_guided_types_before_any_api_call(mock_client, blocked_type):
     with patch("notebooklm_tools.services.batch.studio_service") as mock_studio:
         with pytest.raises(ValidationError, match="not supported in batch/pipeline"):
-            batch_studio(mock_client, "comic", all_notebooks=True)
+            batch_studio(mock_client, blocked_type, all_notebooks=True, confirm=False)
         mock_studio.create_artifact.assert_not_called()
     mock_client.list_notebooks.assert_not_called()
 
 
-def test_studio_rejects_site_before_any_api_call(mock_client):
-    with patch("notebooklm_tools.services.batch.studio_service") as mock_studio:
-        with pytest.raises(ValidationError, match="not supported in batch/pipeline"):
-            batch_studio(mock_client, "site", all_notebooks=True)
-        mock_studio.create_artifact.assert_not_called()
-    mock_client.list_notebooks.assert_not_called()
+def test_mcp_batch_studio_requires_confirm_without_client():
+    from notebooklm_tools.mcp.tools import batch as batch_tool
+
+    with patch("notebooklm_tools.mcp.tools.batch.get_client") as mock_get_client:
+        out = batch_tool(action="studio", artifact_type="audio", notebook_names="nb-1")
+    assert out["status"] == "confirmation_required"
+    assert out["action"] == "studio"
+    assert out["artifact_type"] == "audio"
+    mock_get_client.assert_not_called()
+
+
+@pytest.mark.parametrize("blocked_type", ["comic", "site", "interactive_report"])
+def test_mcp_batch_studio_rejects_guided_types_before_confirm(blocked_type):
+    from notebooklm_tools.mcp.tools import batch as batch_tool
+
+    with patch("notebooklm_tools.mcp.tools.batch.get_client") as mock_get_client:
+        out = batch_tool(action="studio", artifact_type=blocked_type, notebook_names="nb-1")
+    assert out["status"] == "error"
+    assert "not supported in batch/pipeline" in out["error"]
+    mock_get_client.assert_not_called()
+
+
+def test_mcp_batch_studio_with_confirm_executes():
+    from notebooklm_tools.mcp.tools import batch as batch_tool
+
+    fake_client = MagicMock()
+    with (
+        patch("notebooklm_tools.mcp.tools.batch.get_client", return_value=fake_client),
+        patch(
+            "notebooklm_tools.services.batch.batch_studio",
+            return_value={
+                "operation": "batch_studio",
+                "items": [],
+                "total": 0,
+                "succeeded": 0,
+                "failed": 0,
+            },
+        ) as mock_batch_studio,
+    ):
+        out = batch_tool(
+            action="studio", artifact_type="audio", notebook_names="nb-1", confirm=True
+        )
+    assert out["status"] == "success"
+    mock_batch_studio.assert_called_once_with(
+        fake_client, "audio", ["nb-1"], None, False, confirm=True
+    )

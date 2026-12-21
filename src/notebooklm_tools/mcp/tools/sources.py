@@ -25,6 +25,7 @@ def source_add(
     doc_type: str = "doc",
     wait: bool = False,
     wait_timeout: float = 120.0,
+    confirm: bool = False,
 ) -> ResultDict:
     """Add a source to a notebook. Unified tool for all source types.
 
@@ -36,9 +37,13 @@ def source_add(
             - url: Web page or YouTube URL
             - text: Pasted text content
             - drive: Google Drive document
-            - file: Local file upload. The canonical local-admission contract has
-                43 case-insensitive extensions. Admission does not guarantee provider
-                processing success for an individual file.
+            - file: Local file upload (REQUIRES confirm=True on MCP). Sensitive
+                directories and files (such as ~/.ssh, ~/.aws, ~/.gnupg, ~/.config,
+                ~/.notebooklm-mcp-cli, .env*, and OS system dirs) are always refused;
+                operators may further restrict uploads with NOTEBOOKLM_ALLOWED_FILE_DIRS.
+                The canonical local-admission contract has 43 case-insensitive
+                extensions. Admission does not guarantee provider processing success
+                for an individual file.
                 OFFICIAL_FILE_EXTENSIONS: .pdf, .txt, .md, .docx, .csv, .pptx, .epub, .avif, .bmp, .gif, .heic, .heif, .ico, .jp2, .jpe, .jpeg, .jpg, .png, .tif, .tiff, .webp, .3g2, .3gp, .aac, .aif, .aifc, .aiff, .amr, .au, .avi, .cda, .m4a, .mid, .mp3, .mp4, .mpeg, .ogg, .opus, .ra, .ram, .snd, .wav, .wma
                 Image-bearing sources may feed Studio video generation's visual-crop
                 pipeline; charts, photos, and diagrams may be extracted as on-screen aids.
@@ -53,15 +58,39 @@ def source_add(
         doc_type: Drive doc type: doc|slides|sheets|pdf (for source_type=drive)
         wait: If True, wait for source processing to complete before returning
         wait_timeout: Max seconds to wait if wait=True (default 120)
+        confirm: Must be True after user approval when source_type=file. Ignored
+            for url, text, and drive sources.
 
     Example:
         source_add(notebook_id="abc", source_type="url", url="https://example.com")
         source_add(notebook_id="abc", source_type="url", urls=["https://a.com", "https://b.com"])
         source_add(notebook_id="abc", source_type="url", url="https://example.com", wait=True)
-        source_add(notebook_id="abc", source_type="file", file_path="/path/to/doc.pdf", wait=True)
-        source_add(notebook_id="abc", source_type="file", file_path="/path/to/screenshot.png", wait=True)
+        source_add(notebook_id="abc", source_type="file", file_path="/path/to/doc.pdf", confirm=True, wait=True)
+        source_add(notebook_id="abc", source_type="file", file_path="/path/to/screenshot.png", confirm=True, wait=True)
     """
     try:
+        if source_type == "file" and not confirm:
+            preview = sources_service.prepare_file_upload(file_path)
+            response: ResultDict = {
+                "status": "confirmation_required",
+                "notebook_id": notebook_id,
+                "source_type": "file",
+                "file_path": preview["file_path"],
+                "filename": preview["filename"],
+                "extension": preview["extension"],
+                "warning": (
+                    f"This will read and upload the local file '{preview['file_path']}' "
+                    "to your Gemini Notebook account."
+                ),
+                "message": (
+                    f"About to upload local file '{preview['file_path']}' to notebook "
+                    f"{notebook_id}. Ask the user to confirm before setting confirm=True."
+                ),
+            }
+            if preview["size_bytes"] is not None:
+                response["size_bytes"] = preview["size_bytes"]
+            return response
+
         client = get_client()
 
         # Coerce list params from MCP clients (may arrive as strings)

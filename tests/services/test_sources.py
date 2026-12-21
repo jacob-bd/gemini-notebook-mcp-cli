@@ -132,6 +132,31 @@ class TestAddSource:
             "nb-1", "/outside/doc.pdf", wait=False, wait_timeout=120.0
         )
 
+    def test_add_file_source_passes_canonical_resolved_path(self, mock_client, tmp_path):
+        target = tmp_path / "doc.pdf"
+        target.write_text("hello")
+        link = tmp_path / "alias.pdf"
+        link.symlink_to(target)
+
+        add_source(mock_client, "nb-1", "file", file_path=str(link))
+
+        mock_client.add_file.assert_called_once_with(
+            "nb-1", str(target.resolve()), wait=False, wait_timeout=120.0
+        )
+
+    def test_add_file_source_ignores_whitespace_only_allowlist(
+        self, mock_client, monkeypatch, tmp_path
+    ):
+        monkeypatch.setenv("NOTEBOOKLM_ALLOWED_FILE_DIRS", f"   {os.pathsep}  ")
+        target = tmp_path / "doc.pdf"
+        target.write_text("hello")
+
+        add_source(mock_client, "nb-1", "file", file_path=str(target))
+
+        mock_client.add_file.assert_called_once_with(
+            "nb-1", str(target.resolve()), wait=False, wait_timeout=120.0
+        )
+
     def test_add_file_source_rejects_path_outside_configured_allowlist(
         self, mock_client, monkeypatch, tmp_path
     ):
@@ -167,6 +192,73 @@ class TestAddSource:
         mock_client.add_file.assert_called_once_with(
             "nb-1", str(file_path), wait=False, wait_timeout=120.0
         )
+
+    @pytest.mark.parametrize(
+        "relative",
+        [
+            ".ssh/server-notes.md",
+            ".config/app/token_backup.txt",
+            ".notebooklm-mcp-cli/notes.txt",
+            ".aws/notes.txt",
+            ".gnupg/note.md",
+            ".gcloud/notes.txt",
+            ".azure/notes.txt",
+            ".pki/note.md",
+            ".password-store/note.txt",
+            ".env",
+            ".env.local",
+            ".env.txt",
+            "id_rsa",
+        ],
+    )
+    def test_add_file_source_rejects_sensitive_paths(
+        self, mock_client, monkeypatch, tmp_path, relative
+    ):
+        monkeypatch.delenv("NOTEBOOKLM_ALLOWED_FILE_DIRS", raising=False)
+        target = tmp_path / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("secret")
+
+        with pytest.raises(ValidationError, match="Refusing to read"):
+            add_source(mock_client, "nb-1", "file", file_path=str(target))
+
+        mock_client.add_file.assert_not_called()
+
+    def test_add_file_source_rejects_sensitive_system_path(self, mock_client, monkeypatch):
+        monkeypatch.delenv("NOTEBOOKLM_ALLOWED_FILE_DIRS", raising=False)
+
+        with pytest.raises(ValidationError, match="Refusing to read"):
+            add_source(mock_client, "nb-1", "file", file_path="/etc/notes.txt")
+
+        mock_client.add_file.assert_not_called()
+
+    def test_add_file_source_rejects_symlink_into_sensitive_dir(
+        self, mock_client, monkeypatch, tmp_path
+    ):
+        monkeypatch.delenv("NOTEBOOKLM_ALLOWED_FILE_DIRS", raising=False)
+        secret = tmp_path / ".ssh" / "server-notes.md"
+        secret.parent.mkdir(parents=True)
+        secret.write_text("secret")
+        symlink = tmp_path / "safe.md"
+        symlink.symlink_to(secret)
+
+        with pytest.raises(ValidationError, match="Refusing to read"):
+            add_source(mock_client, "nb-1", "file", file_path=str(symlink))
+
+        mock_client.add_file.assert_not_called()
+
+    def test_add_file_source_rejects_sensitive_path_even_inside_allowlist(
+        self, mock_client, monkeypatch, tmp_path
+    ):
+        monkeypatch.setenv("NOTEBOOKLM_ALLOWED_FILE_DIRS", str(tmp_path))
+        secret = tmp_path / ".ssh" / "server-notes.md"
+        secret.parent.mkdir(parents=True)
+        secret.write_text("secret")
+
+        with pytest.raises(ValidationError, match="Refusing to read"):
+            add_source(mock_client, "nb-1", "file", file_path=str(secret))
+
+        mock_client.add_file.assert_not_called()
 
     def test_add_file_source_without_title_does_not_rename(self, mock_client):
         """When no title is supplied, we must not call rename_source."""
@@ -263,8 +355,14 @@ class TestAddSource:
         assert "machine running nlm or the MCP server" in error.hint
         assert str(requested_path) in error.hint
 
-    def test_add_file_source_error_does_not_resolve_path_again(self, mock_client):
+    def test_add_file_source_error_does_not_resolve_path_again(self, mock_client, monkeypatch):
+        from pathlib import Path
+
         requested_path = "~missing-user/document.pdf"
+        monkeypatch.setattr(
+            "notebooklm_tools.services.sources.validate_file_upload_path",
+            lambda _path: Path("/tmp/document.pdf"),
+        )
         mock_client.add_file.side_effect = RuntimeError("upload failed")
 
         with pytest.raises(ServiceError) as exc_info:
@@ -272,6 +370,12 @@ class TestAddSource:
 
         assert exc_info.value.user_message == "Could not add file source: upload failed"
         assert requested_path in (exc_info.value.hint or "")
+
+    def test_add_file_source_unresolvable_home_raises_validation_error(self, mock_client):
+        with pytest.raises(ValidationError, match="Could not resolve file path"):
+            add_source(mock_client, "nb-1", "file", file_path="~missing-user/document.pdf")
+
+        mock_client.add_file.assert_not_called()
 
     def test_invalid_source_type(self, mock_client):
         with pytest.raises(ValidationError, match="Unknown source type"):

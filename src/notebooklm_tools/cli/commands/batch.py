@@ -159,7 +159,7 @@ def batch_studio(
 
         with console.status(f"[dim]Generating {artifact_type} artifacts...[/dim]"):
             result = batch_service.batch_studio(
-                client, artifact_type, names, tag_list, all_notebooks
+                client, artifact_type, names, tag_list, all_notebooks, confirm=True
             )
         _print_batch_result(result)
     except ServiceError as e:

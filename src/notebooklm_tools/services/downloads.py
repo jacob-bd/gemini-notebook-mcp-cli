@@ -183,6 +183,7 @@ _BLOCKED_DIRS = {
     ".local",
     ".git",
     ".docker",
+    ".notebooklm-mcp-cli",
     "LaunchAgents",
     "LaunchDaemons",
 }

@@ -339,19 +339,31 @@ def rename_notebook(
 def delete_notebook(
     client: NotebookLMClient,
     notebook_id: str,
+    *,
+    confirm: bool = False,
 ) -> NotebookDeleteResult:
     """Delete a notebook permanently.
 
     Args:
         client: Authenticated NotebookLM client
         notebook_id: Notebook UUID
+        confirm: Must be True to proceed (defense-in-depth guard)
 
     Returns:
         NotebookDeleteResult
 
     Raises:
+        ValidationError: If confirm is not True
         ServiceError: If deletion fails
     """
+    if not confirm:
+        raise ValidationError(
+            "Notebook deletion requires confirm=True.",
+            user_message=(
+                "Deletion not confirmed. Set confirm=True only after explicit user approval."
+            ),
+        )
+
     try:
         result = client.delete_notebook(notebook_id)
     except Exception as e:

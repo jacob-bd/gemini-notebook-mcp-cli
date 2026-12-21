@@ -1,6 +1,6 @@
 ---
 name: nlm-skill
-version: "0.21.1"
+version: "0.21.2"
 description: Expert guide for Gemini Notebook (formerly NotebookLM) via nlm CLI and MCP server. Use for notebooks, sources, research, cited chat, and Studio artifacts like podcasts, immersive audio, comics, video, and sites.
 ---
 
@@ -54,10 +54,11 @@ nlm usage --json        # Return usage data as machine-readable JSON
 2. **Do not confuse network failures with expired auth**: `auth_status="unverified"` means the probe was inconclusive. Check connectivity or try an API call before asking the user to log in again.
 3. **Auto-Authentication Recovery**: The CLI includes automatic 3-layer auth recovery (CSRF refresh -> Token reload -> Headless Auth) and retries for explicitly classified read-only requests. Mutations are not replayed after ambiguous server errors. Most errors are handled automatically. You only need to manually run `nlm login` if all recovery layers fail. Automatic browser recovery has a per-process cooldown and failure budget; concurrent requests share an active recovery. Explicit `nlm auth refresh` bypasses these limits. Use `--http-only` when a browser must not open; it cannot renew browser-dependent PSIDTS cookies or revive a fully expired login.
 4. **⚠️ ALWAYS ASK USER BEFORE DELETE**: Before executing ANY delete command, ask the user for explicit confirmation. Deletions are **irreversible**. Show what will be deleted and warn about permanent data loss.
-5. **Always obtain approval before generation or deletion**: Direct
-   `studio_create` and delete operations enforce `--confirm` / `confirm=True`.
-   The current MCP batch Studio path does not enforce its confirm parameter,
-   so the agent must preserve the approval gate.
+5. **Always obtain approval before generation, deletion, sharing, or local file upload**: Direct
+   `studio_create`, `batch(action="studio")`, `pipeline(action="run")` containing Studio steps,
+   delete operations, `notebook_share_public(is_public=True)`, `notebook_share_invite`,
+   `notebook_share_batch`, and `source_add(source_type="file")` enforce `confirm=True` (and CLI
+   generation/delete commands enforce `--confirm`). Always ask the user for approval first.
 6. **Research needs a destination**: Pass `--notebook-id <id>` for an existing notebook or `--title <title>` to create one.
 7. **Capture IDs from output**: Create/start commands return IDs needed for subsequent operations
 8. **Use aliases**: Simplify long UUIDs with `nlm alias set <name> <uuid>`
@@ -971,7 +972,8 @@ nlm notebook query <nb-id> "follow-up question" --conversation-id <conversation-
 #### MCP Tools
 
 Use `notebook_share_status` to check, `notebook_share_public` to enable/disable
-public links, and `notebook_share_invite` for one collaborator. Use
+public links (`is_public=True` requires `confirm=True`), and `notebook_share_invite`
+(requires `confirm=True`) for one collaborator. Use
 `notebook_share_batch` with `recipients=[{"email": "...", "role":
 "viewer|editor"}]` and `confirm=True` for multiple collaborators. Pass optional
 `artifact_id` to any sharing tool to also receive the direct artifact share URL
@@ -1158,7 +1160,7 @@ Define and execute multi-step notebook workflows. Three built-in pipelines plus 
 
 ```python
 pipeline(action="list")  # List available pipelines
-pipeline(action="run", notebook_id="...", pipeline_name="ingest-and-podcast", input_url="https://example.com/page")
+pipeline(action="run", notebook_id="...", pipeline_name="ingest-and-podcast", input_url="https://example.com/page", confirm=True)
 ```
 
 #### CLI Commands

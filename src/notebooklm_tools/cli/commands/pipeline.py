@@ -31,7 +31,9 @@ def pipeline_run(
             variables["INPUT_URL"] = input_url
 
         with console.status(f"[dim]Running pipeline '{pipeline_name}'...[/dim]"):
-            result = pipeline_service.pipeline_run(client, notebook_id, pipeline_name, variables)
+            result = pipeline_service.pipeline_run(
+                client, notebook_id, pipeline_name, variables, confirm=True
+            )
 
         console.print(f"\n[bold]Pipeline:[/bold] {result['pipeline_name']}")
         console.print(
@@ -85,6 +87,9 @@ def pipeline_create(
     file: str | None = typer.Option(
         None, "--file", "-f", help="YAML file with pipeline definition"
     ),
+    overwrite: bool = typer.Option(
+        False, "--overwrite", help="Replace an existing user-defined pipeline"
+    ),
 ) -> None:
     """Create a user-defined pipeline from a YAML file."""
     import yaml
@@ -106,7 +111,7 @@ def pipeline_create(
         steps = data.get("steps", []) if isinstance(data, dict) else []
         desc = description or data.get("description", "")
 
-        result = pipeline_service.pipeline_create(name, desc, steps)
+        result = pipeline_service.pipeline_create(name, desc, steps, overwrite=overwrite)
         console.print(
             f"[green]\u2713[/green] Pipeline '{result['name']}' created ({result['steps_count']} steps)"
         )

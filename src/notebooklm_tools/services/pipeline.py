@@ -60,8 +60,9 @@ VALID_ACTIONS = {
     "notebook_query",
     "studio_create",
     "notebook_create",
-    "notebook_delete",
 }
+
+_BLOCKED_STUDIO_ARTIFACT_TYPES = frozenset({"comic", "site", "interactive_report"})
 
 
 class StepResult(TypedDict):
@@ -143,6 +144,133 @@ def _substitute_vars(params: dict, variables: dict[str, str]) -> dict:
     return result
 
 
+def _validate_studio_params(params: dict[str, Any], *, step_prefix: str = "") -> None:
+    """Reject Studio configurations that require guided confirmation."""
+    artifact_type = params.get("artifact_type", "audio")
+    normalized_type = artifact_type.strip().lower() if isinstance(artifact_type, str) else ""
+    if normalized_type in _BLOCKED_STUDIO_ARTIFACT_TYPES:
+        raise ValidationError(
+            f"{step_prefix}{artifact_type} creation is not supported in batch/pipeline; "
+            "use studio_create with confirm.",
+        )
+
+    report_format = params.get("report_format")
+    if (
+        normalized_type == "report"
+        and isinstance(report_format, str)
+        and report_format.strip().lower() == "interactive"
+    ):
+        raise ValidationError(
+            f"{step_prefix}Interactive report creation is not supported in batch/pipeline; "
+            "use studio_create with confirm.",
+        )
+
+    audio_format = params.get("audio_format")
+    if (
+        normalized_type == "audio"
+        and isinstance(audio_format, str)
+        and audio_format.strip().lower() == "immersive"
+    ):
+        raise ValidationError(
+            f"{step_prefix}Immersive audio creation is not supported in batch/pipeline; "
+            "use studio_create with confirm.",
+        )
+
+
+def _validate_step(step: Any, step_index: int) -> tuple[str, dict[str, Any]]:
+    """Validate a single pipeline step definition and return (action, params)."""
+    prefix = f"Step {step_index + 1}: "
+    if not isinstance(step, dict):
+        raise ValidationError(f"{prefix}Pipeline step must be a mapping with an 'action' field.")
+
+    action = step.get("action", "")
+    if not isinstance(action, str):
+        raise ValidationError(f"{prefix}Pipeline step action must be a string.")
+
+    if action == "notebook_delete":
+        raise ValidationError(
+            f"{prefix}notebook_delete is not supported in pipelines because deletion is "
+            "irreversible. Use notebook_delete(confirm=True) or "
+            "batch(action='delete', confirm=True).",
+        )
+
+    if action not in VALID_ACTIONS:
+        raise ValidationError(
+            f"{prefix}Unknown action '{action}'. Valid: {', '.join(sorted(VALID_ACTIONS))}",
+        )
+
+    params = step.get("params")
+    if params is None:
+        params = {}
+    elif not isinstance(params, dict):
+        raise ValidationError(f"{prefix}Pipeline step 'params' must be a mapping.")
+
+    if action == "studio_create":
+        _validate_studio_params(params, step_prefix=prefix)
+
+    return action, params
+
+
+def _validate_pipeline_steps(steps: Any) -> list[tuple[str, dict[str, Any]]]:
+    """Validate a pipeline's full step list before persisting or executing."""
+    if not isinstance(steps, list) or not steps:
+        raise ValidationError(
+            "At least one step is required.",
+            user_message="Pipeline must have at least one step.",
+        )
+    return [_validate_step(step, i) for i, step in enumerate(steps)]
+
+
+def inspect_pipeline_confirmation(
+    pipeline_name: str,
+    variables: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Load and validate a pipeline without executing it, reporting Studio steps.
+
+    Allows callers (such as the MCP layer) to reject forbidden actions or
+    prompt for confirmation before initializing a client or running step 1.
+    """
+    pipeline_def = _load_pipeline(pipeline_name)
+    if not pipeline_def:
+        raise ValidationError(
+            f"Pipeline '{pipeline_name}' not found.",
+            user_message=f"Pipeline '{pipeline_name}' not found. Use pipeline_list to see available pipelines.",
+        )
+
+    steps = pipeline_def.get("steps", [])
+    if not isinstance(steps, list) or not steps:
+        raise ValidationError(
+            f"Pipeline '{pipeline_name}' has no steps.",
+            user_message=f"Pipeline '{pipeline_name}' is empty.",
+        )
+
+    validated_steps = _validate_pipeline_steps(steps)
+    resolved_vars = variables or {}
+    studio_steps = []
+    for i, (action, params) in enumerate(validated_steps):
+        substituted = _substitute_vars(params, resolved_vars)
+        if action == "studio_create":
+            _validate_studio_params(substituted, step_prefix=f"Step {i + 1}: ")
+            studio_steps.append(
+                {
+                    "step": i + 1,
+                    "artifact_type": substituted.get("artifact_type", "audio"),
+                    **{
+                        k: substituted[k]
+                        for k in ("audio_format", "audio_length", "report_format", "language")
+                        if k in substituted
+                    },
+                }
+            )
+
+    return {
+        "pipeline_name": pipeline_name,
+        "total_steps": len(validated_steps),
+        "requires_confirmation": bool(studio_steps),
+        "studio_steps": studio_steps,
+    }
+
+
 def _execute_step(
     client: NotebookLMClient,
     notebook_id: str,
@@ -167,11 +295,8 @@ def _execute_step(
         return chat_service.query(client, notebook_id, query_text)
 
     elif action == "studio_create":
+        _validate_studio_params(params)
         artifact_type = params.get("artifact_type", "audio")
-        if artifact_type in ("comic", "site"):
-            raise ValidationError(
-                f"{artifact_type} creation is not supported in batch/pipeline; use studio_create with confirm.",
-            )
         return studio_service.create_artifact(
             client,
             notebook_id,
@@ -189,7 +314,11 @@ def _execute_step(
         return notebooks_service.create_notebook(client, title)
 
     elif action == "notebook_delete":
-        return notebooks_service.delete_notebook(client, notebook_id)
+        raise ValidationError(
+            "notebook_delete is not supported in pipelines because deletion is "
+            "irreversible. Use notebook_delete(confirm=True) or "
+            "batch(action='delete', confirm=True).",
+        )
 
     else:
         raise ValidationError(
@@ -202,6 +331,8 @@ def pipeline_run(
     notebook_id: str,
     pipeline_name: str,
     variables: dict[str, str] | None = None,
+    *,
+    confirm: bool = False,
 ) -> PipelineResult:
     """Execute a pipeline by name.
 
@@ -210,12 +341,14 @@ def pipeline_run(
         notebook_id: Target notebook UUID
         pipeline_name: Pipeline name (builtin or user-defined)
         variables: Variable substitutions (e.g. {"INPUT_URL": "https://..."})
+        confirm: Must be True when the pipeline includes any studio_create step
 
     Returns:
         PipelineResult with per-step results
 
     Raises:
-        ValidationError: If pipeline not found
+        ValidationError: If pipeline not found, contains forbidden/invalid steps,
+            or requires confirmation for Studio generation
     """
     variables = variables or {}
 
@@ -228,19 +361,36 @@ def pipeline_run(
         )
 
     steps = pipeline_def.get("steps", [])
-    if not steps:
+    if not isinstance(steps, list) or not steps:
         raise ValidationError(
             f"Pipeline '{pipeline_name}' has no steps.",
             user_message=f"Pipeline '{pipeline_name}' is empty.",
         )
 
+    # Validate all steps upfront (including after variable substitution) before
+    # executing step 1 so forbidden actions or blocked Studio types never cause
+    # partial side effects.
+    validated_steps = _validate_pipeline_steps(steps)
+    resolved_steps: list[tuple[str, dict[str, Any]]] = []
+    for i, (action, raw_params) in enumerate(validated_steps):
+        params = _substitute_vars(raw_params, variables)
+        if action == "studio_create":
+            _validate_studio_params(params, step_prefix=f"Step {i + 1}: ")
+        resolved_steps.append((action, params))
+
+    if any(action == "studio_create" for action, _ in resolved_steps) and not confirm:
+        raise ValidationError(
+            f"Pipeline '{pipeline_name}' includes Studio generation steps and requires confirm=True.",
+            user_message=(
+                f"Pipeline '{pipeline_name}' includes Studio generation steps. "
+                "Ask the user to confirm before setting confirm=True."
+            ),
+        )
+
     step_results: list[StepResult] = []
     total_start = time.monotonic()
 
-    for i, step in enumerate(steps):
-        action = step.get("action", "")
-        params = _substitute_vars(step.get("params", {}), variables)
-
+    for i, (action, params) in enumerate(resolved_steps):
         step_start = time.monotonic()
         try:
             result = _execute_step(client, notebook_id, action, params)
@@ -347,6 +497,8 @@ def pipeline_create(
     name: str,
     description: str,
     steps: list[dict],
+    *,
+    overwrite: bool = False,
 ) -> PipelineInfo:
     """Create a user-defined pipeline.
 
@@ -354,12 +506,14 @@ def pipeline_create(
         name: Pipeline name (used as filename)
         description: Human-readable description
         steps: List of step definitions
+        overwrite: Allow replacing an existing user-defined pipeline
 
     Returns:
         PipelineInfo for the created pipeline
 
     Raises:
-        ValidationError: If name conflicts with builtin or steps invalid
+        ValidationError: If name conflicts with builtin, already exists without
+            overwrite=True, or steps invalid
     """
     if not name or not name.strip():
         raise ValidationError(
@@ -374,29 +528,17 @@ def pipeline_create(
             user_message=f"'{name}' is a builtin pipeline. Choose a different name.",
         )
 
-    if not steps:
-        raise ValidationError(
-            "At least one step is required.", user_message="Pipeline must have at least one step."
-        )
+    _validate_pipeline_steps(steps)
 
-    # Validate actions
-    for i, step in enumerate(steps):
-        action = step.get("action", "")
-        if action not in VALID_ACTIONS:
-            raise ValidationError(
-                f"Step {i + 1}: Unknown action '{action}'. Valid: {', '.join(sorted(VALID_ACTIONS))}",
-            )
-        params = step.get("params")
-        if (
-            action == "studio_create"
-            and isinstance(params, dict)
-            and params.get("artifact_type") in ("comic", "site")
-        ):
-            blocked_type = params.get("artifact_type")
-            raise ValidationError(
-                f"Step {i + 1}: {blocked_type} creation is not supported in batch/pipeline; "
-                "use studio_create with confirm.",
-            )
+    filepath = _get_pipelines_dir() / f"{name}.yaml"
+    if filepath.exists() and not overwrite:
+        raise ValidationError(
+            f"Pipeline '{name}' already exists.",
+            user_message=(
+                f"Pipeline '{name}' already exists. Pass overwrite=True (or --overwrite) "
+                "to replace it."
+            ),
+        )
 
     pipeline_def = {
         "name": name,
@@ -404,7 +546,6 @@ def pipeline_create(
         "steps": steps,
     }
 
-    filepath = _get_pipelines_dir() / f"{name}.yaml"
     filepath.write_text(yaml.dump(pipeline_def, default_flow_style=False), encoding="utf-8")
 
     return {

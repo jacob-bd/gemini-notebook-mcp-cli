@@ -38,8 +38,8 @@ reporting an issue against an older release.
 
 | Version | Supported |
 |---|---|
-| 0.11.x | Yes |
-| < 0.11 | No |
+| 0.21.x | Yes |
+| < 0.21 | No |
 
 ## Scope
 
@@ -47,8 +47,13 @@ In scope:
 
 - The `notebooklm-mcp` MCP server and its tools
 - The `nlm` CLI
-- Credential handling, file writes, and the authentication flows
+- Credential handling, file reads/writes, path confinement, and the authentication flows
 - Setup instructions in `docs/` that create a security boundary
+
+Note on MCP `confirm=True` gates:
+
+- Confirmation parameters (`confirm=True`) on destructive, sharing, Studio generation, and local file-upload MCP tools are human-in-the-loop safeguards designed to prevent accidental or prompt-injected tool calls. They are not a cryptographic authentication boundary against a compromised MCP client that already controls the tool parameters.
+- For stricter filesystem isolation in automated or HTTP/SSE deployments, set `NOTEBOOKLM_ALLOWED_FILE_DIRS` (for uploads) and `NOTEBOOKLM_DOWNLOAD_DIR` (for downloads).
 
 Out of scope:
 

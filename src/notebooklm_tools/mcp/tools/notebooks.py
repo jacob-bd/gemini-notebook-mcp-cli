@@ -129,7 +129,7 @@ def notebook_delete(notebook_id: str, confirm: bool = False) -> ResultDict:
 
     try:
         client = get_client()
-        result = notebooks_service.delete_notebook(client, notebook_id)
+        result = notebooks_service.delete_notebook(client, notebook_id, confirm=True)
         return {"status": "success", **result}
     except ServiceError as e:
         return error_result(e.user_message, hint=e.hint)

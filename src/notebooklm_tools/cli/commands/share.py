@@ -90,7 +90,7 @@ def share_public(
         notebook_id = get_alias_manager().resolve(notebook)
         with get_client(profile) as client:
             result = sharing_service.set_public_access(
-                client, notebook_id, is_public=True, artifact_id=artifact_id
+                client, notebook_id, is_public=True, artifact_id=artifact_id, confirm=True
             )
 
         if json_output:
@@ -159,7 +159,7 @@ def share_invite(
         notebook_id = get_alias_manager().resolve(notebook)
         with get_client(profile) as client:
             result = sharing_service.invite_collaborator(
-                client, notebook_id, email, role, artifact_id=artifact_id
+                client, notebook_id, email, role, artifact_id=artifact_id, confirm=True
             )
 
         console.print(f"[green]✓[/green] {result['message']}")
@@ -202,7 +202,7 @@ def share_batch(
 
         with get_client(profile) as client:
             result = sharing_service.invite_collaborators_bulk(
-                client, notebook_id, recipients, artifact_id=artifact_id
+                client, notebook_id, recipients, artifact_id=artifact_id, confirm=True
             )
 
         console.print(f"[green]✓[/green] {result['message']}")

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.2] - 2026-12-21
+
+### Security
+
+- **Pipeline deletion bypass and Studio confirmation gates (Medium, CVSS 6.4).** Removed `notebook_delete` from pipeline actions and rejected it across pipeline creation, inspection, and execution (including pre-existing YAML files on disk) so irreversible notebook deletion can only occur via `notebook_delete(confirm=True)` or `batch(action="delete", confirm=True)`. Added defense-in-depth `confirm=True` enforcement to `services.notebooks.delete_notebook`, `pipeline(action="run")` for pipelines containing Studio generation steps, and `batch(action="studio")`, blocked guided-only Studio formats (`interactive_report`, `report_format="Interactive"`, `audio_format="immersive"`) in batch/pipeline, and required `overwrite=True` before `pipeline(action="create")` replaces an existing user pipeline. See [GHSA-ffp8-f3rp-pf5j](https://github.com/jacob-bd/gemini-notebook-mcp-cli/security/advisories/GHSA-ffp8-f3rp-pf5j).
+- **MCP notebook sharing confirmation gates (Medium, CVSS 5.4).** Added `confirm=True` enforcement to `notebook_share_public(is_public=True)` and `notebook_share_invite` (at both MCP and service layers), matching `notebook_share_batch`. Unconfirmed calls validate parameters and return a `confirmation_required` preview with zero RPC calls; disabling public access (`is_public=False`) remains friction-free. See [GHSA-8g5h-fm8g-w8jj](https://github.com/jacob-bd/gemini-notebook-mcp-cli/security/advisories/GHSA-8g5h-fm8g-w8jj).
+- **MCP local file upload confirmation and sensitive-path protection (Medium, CVSS 5.3).** Added `confirm=True` enforcement to MCP `source_add(source_type="file")` (returning the canonical resolved path, filename, extension, and size for user approval before reading or uploading; URL, text, Drive, and CLI flows remain unchanged). Added an always-on sensitive-directory and system-path denylist (`.ssh`, `.aws`, `.gnupg`, `.config`, `.notebooklm-mcp-cli`, `/etc`, `.env*`, etc.) checked on canonical resolved paths, fixed `NOTEBOOKLM_ALLOWED_FILE_DIRS` whitespace trimming and case-insensitive containment, eliminated the double-resolve TOCTOU gap, and added a startup warning when HTTP/SSE transport runs without `NOTEBOOKLM_ALLOWED_FILE_DIRS`. See [GHSA-q745-47p7-xv6p](https://github.com/jacob-bd/gemini-notebook-mcp-cli/security/advisories/GHSA-q745-47p7-xv6p).
+- **Updated `SECURITY.md`:** Updated supported versions to `0.21.x` and clarified the MCP `confirm=True` human-in-the-loop threat model and filesystem isolation options.
+
+### Credits
+
+Thanks to [@muyeyy](https://github.com/muyeyy) for privately reporting all three MCP confirmation and file-upload security advisories.
+
 ## [0.21.1] - 2026-12-21
 
 ### Security

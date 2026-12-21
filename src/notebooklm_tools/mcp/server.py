@@ -288,6 +288,12 @@ Examples:
                 "authentication. Do not expose this port to untrusted networks.",
                 stacklevel=2,
             )
+        if not os.environ.get("NOTEBOOKLM_ALLOWED_FILE_DIRS", "").strip():
+            mcp_logger.warning(
+                "NOTEBOOKLM_ALLOWED_FILE_DIRS is unset in %s transport mode. "
+                "Set NOTEBOOKLM_ALLOWED_FILE_DIRS to restrict local file uploads to specific directories.",
+                args.transport.upper(),
+            )
         if args.transport == "http":
             mcp.run(
                 transport="streamable-http",

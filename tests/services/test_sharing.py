@@ -12,6 +12,8 @@ from notebooklm_tools.services.sharing import (
     invite_collaborator,
     invite_collaborators_bulk,
     set_public_access,
+    validate_bulk_recipients,
+    validate_invite_params,
 )
 
 
@@ -101,10 +103,15 @@ class TestGetShareStatus:
 class TestSetPublicAccess:
     """Test set_public_access service function."""
 
+    def test_enable_public_requires_confirm(self, mock_client):
+        with pytest.raises(ValidationError, match="confirm=True"):
+            set_public_access(mock_client, "nb-123", is_public=True)
+        mock_client.set_public_access.assert_not_called()
+
     def test_enable_public_returns_link(self, mock_client):
         mock_client.set_public_access.return_value = "https://notebooklm.google.com/notebook/abc123"
 
-        result = set_public_access(mock_client, "nb-123", is_public=True)
+        result = set_public_access(mock_client, "nb-123", is_public=True, confirm=True)
 
         assert result["is_public"] is True
         assert result["public_link"] == "https://notebooklm.google.com/notebook/abc123"
@@ -122,16 +129,23 @@ class TestSetPublicAccess:
     def test_api_error_raises_service_error(self, mock_client):
         mock_client.set_public_access.side_effect = RuntimeError("API error")
         with pytest.raises(ServiceError, match="Failed to set public access"):
-            set_public_access(mock_client, "nb-123", is_public=True)
+            set_public_access(mock_client, "nb-123", is_public=True, confirm=True)
 
 
 class TestInviteCollaborator:
     """Test invite_collaborator service function."""
 
+    def test_requires_confirm(self, mock_client):
+        with pytest.raises(ValidationError, match="confirm=True"):
+            invite_collaborator(mock_client, "nb-123", "alice@example.com", "viewer")
+        mock_client.add_collaborator.assert_not_called()
+
     def test_valid_viewer_role(self, mock_client):
         mock_client.add_collaborator.return_value = True
 
-        result = invite_collaborator(mock_client, "nb-123", "alice@example.com", "viewer")
+        result = invite_collaborator(
+            mock_client, "nb-123", "alice@example.com", "viewer", confirm=True
+        )
 
         assert result["email"] == "alice@example.com"
         assert result["role"] == "viewer"
@@ -140,7 +154,9 @@ class TestInviteCollaborator:
     def test_valid_editor_role(self, mock_client):
         mock_client.add_collaborator.return_value = True
 
-        result = invite_collaborator(mock_client, "nb-123", "bob@example.com", "editor")
+        result = invite_collaborator(
+            mock_client, "nb-123", "bob@example.com", "editor", confirm=True
+        )
 
         assert result["role"] == "editor"
 
@@ -148,22 +164,28 @@ class TestInviteCollaborator:
         with pytest.raises(ValidationError, match="Invalid role"):
             invite_collaborator(mock_client, "nb-123", "alice@example.com", "admin")
 
+    def test_empty_email_raises_validation_error(self, mock_client):
+        with pytest.raises(ValidationError, match="Empty email"):
+            invite_collaborator(mock_client, "nb-123", "   ", "viewer")
+
     def test_role_case_insensitive(self, mock_client):
         mock_client.add_collaborator.return_value = True
 
-        result = invite_collaborator(mock_client, "nb-123", "alice@example.com", "VIEWER")
+        result = invite_collaborator(
+            mock_client, "nb-123", "alice@example.com", "VIEWER", confirm=True
+        )
         assert result["role"] == "viewer"
 
     def test_falsy_result_raises_service_error(self, mock_client):
         mock_client.add_collaborator.return_value = None
 
         with pytest.raises(ServiceError, match="falsy result"):
-            invite_collaborator(mock_client, "nb-123", "alice@example.com", "viewer")
+            invite_collaborator(mock_client, "nb-123", "alice@example.com", "viewer", confirm=True)
 
     def test_api_error_raises_service_error(self, mock_client):
         mock_client.add_collaborator.side_effect = RuntimeError("API error")
         with pytest.raises(ServiceError, match="Failed to invite"):
-            invite_collaborator(mock_client, "nb-123", "alice@example.com", "viewer")
+            invite_collaborator(mock_client, "nb-123", "alice@example.com", "viewer", confirm=True)
 
     def test_permission_denied_explains_uncertain_cause(self, mock_client):
         mock_client.add_collaborator.side_effect = RPCError(
@@ -173,7 +195,7 @@ class TestInviteCollaborator:
         )
 
         with pytest.raises(ServiceError) as exc_info:
-            invite_collaborator(mock_client, "nb-123", "alice@example.com", "viewer")
+            invite_collaborator(mock_client, "nb-123", "alice@example.com", "viewer", confirm=True)
 
         error = exc_info.value
         assert "Google denied the invitation" in error.user_message
@@ -185,6 +207,13 @@ class TestInviteCollaborator:
 class TestBulkInviteCollaborators:
     """Test invite_collaborators_bulk service function."""
 
+    def test_requires_confirm(self, mock_client):
+        with pytest.raises(ValidationError, match="confirm=True"):
+            invite_collaborators_bulk(
+                mock_client, "nb-123", [{"email": "alice@example.com", "role": "viewer"}]
+            )
+        mock_client.add_collaborators_bulk.assert_not_called()
+
     def test_valid_bulk_invite(self, mock_client):
         mock_client.add_collaborators_bulk.return_value = True
 
@@ -192,7 +221,7 @@ class TestBulkInviteCollaborators:
             {"email": "alice@example.com", "role": "viewer"},
             {"email": "bob@example.com", "role": "editor"},
         ]
-        result = invite_collaborators_bulk(mock_client, "nb-123", recipients)
+        result = invite_collaborators_bulk(mock_client, "nb-123", recipients, confirm=True)
 
         assert result["notebook_id"] == "nb-123"
         assert result["invited_count"] == 2
@@ -205,13 +234,17 @@ class TestBulkInviteCollaborators:
         mock_client.add_collaborators_bulk.return_value = True
 
         recipients = [{"email": "alice@example.com"}]
-        result = invite_collaborators_bulk(mock_client, "nb-123", recipients)
+        result = invite_collaborators_bulk(mock_client, "nb-123", recipients, confirm=True)
 
         assert result["recipients"][0]["role"] == "viewer"
 
     def test_empty_recipients_raises_validation_error(self, mock_client):
         with pytest.raises(ValidationError):
             invite_collaborators_bulk(mock_client, "nb-123", [])
+
+    def test_non_dict_recipient_raises_validation_error(self, mock_client):
+        with pytest.raises(ValidationError, match="Invalid recipient"):
+            invite_collaborators_bulk(mock_client, "nb-123", ["alice@example.com"])
 
     def test_invalid_role_raises_validation_error(self, mock_client):
         recipients = [
@@ -230,14 +263,14 @@ class TestBulkInviteCollaborators:
 
         recipients = [{"email": "alice@example.com", "role": "viewer"}]
         with pytest.raises(ServiceError, match="falsy result"):
-            invite_collaborators_bulk(mock_client, "nb-123", recipients)
+            invite_collaborators_bulk(mock_client, "nb-123", recipients, confirm=True)
 
     def test_api_error_raises_service_error(self, mock_client):
         mock_client.add_collaborators_bulk.side_effect = RuntimeError("API error")
 
         recipients = [{"email": "alice@example.com", "role": "viewer"}]
         with pytest.raises(ServiceError, match="Failed to invite collaborators"):
-            invite_collaborators_bulk(mock_client, "nb-123", recipients)
+            invite_collaborators_bulk(mock_client, "nb-123", recipients, confirm=True)
 
     def test_permission_denied_explains_uncertain_cause(self, mock_client):
         mock_client.add_collaborators_bulk.side_effect = RPCError(
@@ -246,11 +279,38 @@ class TestBulkInviteCollaborators:
 
         with pytest.raises(ServiceError) as exc_info:
             invite_collaborators_bulk(
-                mock_client, "nb-123", [{"email": "alice@example.com", "role": "viewer"}]
+                mock_client,
+                "nb-123",
+                [{"email": "alice@example.com", "role": "viewer"}],
+                confirm=True,
             )
 
         assert "Google denied the invitation" in exc_info.value.user_message
         assert exc_info.value.provider_code == 7
+
+
+class TestValidationHelpers:
+    """Test standalone sharing validation helpers."""
+
+    def test_validate_invite_params_normalizes_and_validates(self):
+        assert validate_invite_params("  alice@example.com  ", " EDITOR ") == (
+            "alice@example.com",
+            "editor",
+        )
+        with pytest.raises(ValidationError, match="Empty email"):
+            validate_invite_params("   ", "viewer")
+        with pytest.raises(ValidationError, match="Invalid role"):
+            validate_invite_params("alice@example.com", "owner")
+
+    def test_validate_bulk_recipients_normalizes_and_validates(self):
+        assert validate_bulk_recipients(
+            [{"email": " a@example.com "}, {"email": "b@example.com", "role": " EDITOR "}]
+        ) == [
+            {"email": "a@example.com", "role": "viewer"},
+            {"email": "b@example.com", "role": "editor"},
+        ]
+        with pytest.raises(ValidationError, match="Invalid recipient"):
+            validate_bulk_recipients(["a@example.com"])
 
 
 class TestArtifactSharingUrls:
@@ -277,7 +337,9 @@ class TestArtifactSharingUrls:
         mock_client._base_host = "notebook.google.com"
         mock_client.set_public_access.return_value = "https://notebook.google.com/notebook/nb-123"
 
-        result = set_public_access(mock_client, "nb-123", is_public=True, artifact_id="art-456")
+        result = set_public_access(
+            mock_client, "nb-123", is_public=True, artifact_id="art-456", confirm=True
+        )
 
         assert result["is_public"] is True
         assert result["artifact_id"] == "art-456"
@@ -301,7 +363,12 @@ class TestArtifactSharingUrls:
         mock_client.add_collaborator.return_value = True
 
         result = invite_collaborator(
-            mock_client, "nb-123", "alice@example.com", "viewer", artifact_id="art-456"
+            mock_client,
+            "nb-123",
+            "alice@example.com",
+            "viewer",
+            artifact_id="art-456",
+            confirm=True,
         )
 
         assert result["artifact_id"] == "art-456"
@@ -318,6 +385,7 @@ class TestArtifactSharingUrls:
             "nb-123",
             [{"email": "alice@example.com", "role": "viewer"}],
             artifact_id="art-456",
+            confirm=True,
         )
 
         assert result["artifact_id"] == "art-456"

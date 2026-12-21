@@ -298,9 +298,9 @@ changed. An unknown `collection_id` raises before anything is written.
 | Tool | Description |
 |------|-------------|
 | `notebook_share_status` | Get sharing settings (optional `artifact_id` returns direct `artifact_url`) |
-| `notebook_share_public` | Enable/disable public link (optional `artifact_id` returns direct `artifact_url`) |
-| `notebook_share_invite` | Invite collaborator by email (optional `artifact_id` returns direct `artifact_url`) |
-| `notebook_share_batch` | Invite multiple collaborators in a single request |
+| `notebook_share_public` | Enable/disable public link (`is_public=True` requires `confirm=True`; optional `artifact_id` returns direct `artifact_url`) |
+| `notebook_share_invite` | Invite collaborator by email (requires `confirm=True`; optional `artifact_id` returns direct `artifact_url`) |
+| `notebook_share_batch` | Invite multiple collaborators in a single request (requires `confirm=True`) |
 
 ### Auth (2 tools)
 
@@ -364,7 +364,7 @@ cross_notebook_query(query="Everything", all=True)
 **`pipeline` actions:**
 ```python
 pipeline(action="list")  # List available pipelines
-pipeline(action="run", notebook_id="...", pipeline_name="ingest-and-podcast", input_url="https://...")
+pipeline(action="run", notebook_id="...", pipeline_name="ingest-and-podcast", input_url="https://...", confirm=True)
 pipeline(action="create", pipeline_name="mine", description="...", steps=[{"action": "notebook_query", "params": {"query": "Summarize"}}])
 ```
 
@@ -454,7 +454,7 @@ batch(action="studio", artifact_type="audio", tags="ai", confirm=True)
 pipeline(action="list")
 
 # Run a full ingest-and-podcast workflow
-pipeline(action="run", notebook_id="abc", pipeline_name="ingest-and-podcast", input_url="https://example.com")
+pipeline(action="run", notebook_id="abc", pipeline_name="ingest-and-podcast", input_url="https://example.com", confirm=True)
 ```
 
 ---
@@ -488,7 +488,7 @@ pipeline(action="run", notebook_id="abc", pipeline_name="ingest-and-podcast", in
 | `NOTEBOOKLM_PROJECT_ID` | Required GCP project ID or number for Gemini Notebook Enterprise |
 | `NOTEBOOKLM_LOCATION` | Enterprise location/multi-region (`global`, `us`, or `eu`; default: `global`) |
 | `NOTEBOOKLM_DOWNLOAD_DIR` | Directory MCP artifact downloads are confined to. Unset defaults to `~/Downloads/gemini-notebook`, or `~/.notebooklm-mcp-cli/downloads/` where no `~/Downloads` exists. Also bounds CLI downloads when set. |
-| `NOTEBOOKLM_ALLOWED_FILE_DIRS` | Optional OS-separated list of directories allowed for local file sources. Unset means unrestricted. |
+| `NOTEBOOKLM_ALLOWED_FILE_DIRS` | Optional OS-separated list of directories allowed for local file sources. Sensitive system and dot-directories (`.ssh`, `.aws`, `.gnupg`, `.config`, `.notebooklm-mcp-cli`, `/etc`, etc.) are always blocked, and MCP `source_add(source_type="file")` requires `confirm=True`. Set this variable to strictly confine uploads to specific directories. |
 | `NOTEBOOKLM_DISABLED_GROUPS` | Comma-separated tool groups to hide (see [Selective tool exposure](#selective-tool-exposure)) |
 | `NOTEBOOKLM_DISABLED_TOOLS` | Comma-separated individual tools to hide |
 | `NOTEBOOKLM_ENABLED_TOOLS` | Comma-separated tools to re-enable, overriding the two above |

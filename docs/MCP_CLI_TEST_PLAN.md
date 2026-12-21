@@ -1164,9 +1164,10 @@ Get sharing status for notebook [notebook_id].
 ```
 Enable public link for notebook [notebook_id].
 - is_public: True
+- confirm: True (after user confirmation)
 ```
 
-**Expected:** Public link returned.
+**Expected:** Returns `confirmation_required` when `confirm=False`, and returns the public link when `confirm=True`.
 
 ---
 
@@ -1193,9 +1194,10 @@ Disable public link for notebook [notebook_id].
 Invite collaborator to notebook [notebook_id]:
 - email: test@example.com
 - role: viewer
+- confirm: True (after user confirmation)
 ```
 
-**Expected:** Invitation sent (or error if email invalid).
+**Expected:** Returns `confirmation_required` when `confirm=False`, and sends invitation when `confirm=True` (or error if email/role invalid).
 
 ---
 

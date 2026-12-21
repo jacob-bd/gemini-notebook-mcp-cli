@@ -270,19 +270,24 @@ class TestRenameNotebook:
 class TestDeleteNotebook:
     """Test delete_notebook service function."""
 
+    def test_requires_confirm(self, mock_client):
+        with pytest.raises(ValidationError, match="confirm=True"):
+            delete_notebook(mock_client, "nb-123")
+        mock_client.delete_notebook.assert_not_called()
+
     def test_successful_deletion(self, mock_client):
         mock_client.delete_notebook.return_value = True
 
-        result = delete_notebook(mock_client, "nb-123")
+        result = delete_notebook(mock_client, "nb-123", confirm=True)
 
         assert "deleted" in result["message"].lower()
 
     def test_falsy_result_raises_service_error(self, mock_client):
         mock_client.delete_notebook.return_value = None
         with pytest.raises(ServiceError, match="falsy result"):
-            delete_notebook(mock_client, "nb-123")
+            delete_notebook(mock_client, "nb-123", confirm=True)
 
     def test_api_error_raises_service_error(self, mock_client):
         mock_client.delete_notebook.side_effect = RuntimeError("fail")
         with pytest.raises(ServiceError, match="Failed to delete notebook"):
-            delete_notebook(mock_client, "nb-123")
+            delete_notebook(mock_client, "nb-123", confirm=True)

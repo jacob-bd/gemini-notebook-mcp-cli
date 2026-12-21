@@ -172,7 +172,7 @@ don't read local skill folders.
 | `notebook_rename` | Rename a notebook |
 | `chat_configure` | Configure chat goal/style and response length |
 | `notebook_delete` | Delete a notebook (REQUIRES confirmation) |
-| `source_add` | Add source (url, text, drive, file) |
+| `source_add` | Add source (url, text, drive, file; `file` REQUIRES confirmation) |
 | `notebook_query` | Ask questions (AI answers!) |
 | `chat_list` | List chat sessions for a notebook |
 | `chat_delete` | Permanently delete chat history (REQUIRES confirmation) |
@@ -197,8 +197,8 @@ don't read local skill folders.
 | `studio_revise` | Revise slides in an existing slide deck (creates new artifact, REQUIRES confirmation) |
 | `report` | Interactive report elements: `action=get`, `elements` (wait / review content), `generate` (plan; REQUIRES confirmation) |
 | `notebook_share_status` | Get sharing settings and collaborators |
-| `notebook_share_public` | Enable/disable public link access |
-| `notebook_share_invite` | Invite collaborator by email |
+| `notebook_share_public` | Enable/disable public link access (`is_public=True` REQUIRES confirmation) |
+| `notebook_share_invite` | Invite collaborator by email (REQUIRES confirmation) |
 | `save_auth_tokens` | Save tokens extracted via Chrome DevTools MCP |
 | `refresh_auth` | Reload/validate auth or run headless recovery; optional `profile` targets an account without switching the active account |
 | `note_create` | Create a note in a notebook |
@@ -211,7 +211,9 @@ don't read local skill folders.
 - `notebook_delete` requires `confirm=True` - deletion is IRREVERSIBLE
 - `source_delete` requires `confirm=True` - deletion is IRREVERSIBLE
 - `source_sync_drive` requires `confirm=True` - always show stale sources first via `source_list_drive`
-- All studio creation tools require `confirm=True` - show settings and get user approval first
+- `source_add(source_type="file")` requires `confirm=True` - confirms the resolved local file path before uploading
+- `notebook_share_public(is_public=True)`, `notebook_share_invite`, and `notebook_share_batch` require `confirm=True` - exposes notebook access to others
+- All studio creation tools (`studio_create`, `batch(action="studio")`, and `pipeline(action="run")` containing Studio steps) require `confirm=True` - show settings and get user approval first
 - `studio_delete` requires `confirm=True` - list artifacts first via `studio_status`, deletion is IRREVERSIBLE
 - `studio_revise` requires `confirm=True` - creates a new artifact with revisions applied
 - `report(action="generate")` requires `confirm=True` - starts Studio generation for the plan's elements (consumes AI usage)

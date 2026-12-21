@@ -114,7 +114,7 @@ cross_notebook_query(query="Compare approaches", notebook_names="Project A, Proj
 batch(action="studio", artifact_type="audio", tags="research", confirm=True)
 
 # Run a multi-step pipeline
-pipeline(action="run", notebook_id="...", pipeline_name="ingest-and-podcast", input_url="https://...")
+pipeline(action="run", notebook_id="...", pipeline_name="ingest-and-podcast", input_url="https://...", confirm=True)
 
 # Find relevant notebooks by tag match
 tag(action="select", query="ai research")

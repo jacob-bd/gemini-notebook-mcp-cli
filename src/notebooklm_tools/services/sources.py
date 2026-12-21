@@ -8,8 +8,11 @@ from pathlib import Path
 from typing import Any
 
 from ..core.client import NotebookLMClient
+from ..core.constants import SUPPORTED_FILE_EXTENSIONS
 from ..core.exceptions import SourceProcessingError
+from ..utils.config import get_home_dir, get_storage_dir
 from ._compat import TypedDict
+from .downloads import _BLOCKED_DIRS, _SENSITIVE_FILES, _is_within
 from .errors import ServiceError, ValidationError
 
 _FRESHNESS_MAX_WORKERS = 8
@@ -29,24 +32,144 @@ DRIVE_MIME_TYPES = {
 }
 
 
-def _validate_file_path_allowlist(file_path: str) -> None:
-    configured_dirs = os.environ.get("NOTEBOOKLM_ALLOWED_FILE_DIRS", "")
-    if not configured_dirs:
-        return
+# Always-blocked directory names for local file uploads (even when
+# NOTEBOOKLM_ALLOWED_FILE_DIRS is unset).
+_BLOCKED_UPLOAD_DIRS = _BLOCKED_DIRS | {
+    ".notebooklm-mcp",
+    ".gcloud",
+    ".azure",
+    ".pki",
+    ".password-store",
+}
+_BLOCKED_UPLOAD_DIRS_LOWER = frozenset(entry.lower() for entry in _BLOCKED_UPLOAD_DIRS)
+_SENSITIVE_FILES_LOWER = frozenset(entry.lower() for entry in _SENSITIVE_FILES)
 
-    resolved_path = Path(file_path).expanduser().resolve()
-    allowed_dirs = [
-        Path(directory).expanduser().resolve()
-        for directory in configured_dirs.split(os.pathsep)
-        if directory
+
+def _blocked_system_roots() -> tuple[Path, ...]:
+    """Return OS system directories that local file uploads must never read."""
+    roots: list[Path] = [
+        Path("/etc"),
+        Path("/private/etc"),
+        Path("/proc"),
+        Path("/sys"),
+        Path("/dev"),
+        Path("/Library/Keychains"),
+        get_home_dir() / "Library" / "Keychains",
+        get_storage_dir(),
     ]
-    if any(resolved_path.is_relative_to(directory) for directory in allowed_dirs):
-        return
+    if system_root := os.environ.get("SYSTEMROOT"):
+        roots.append(Path(system_root) / "System32")
+    return tuple(roots)
 
-    raise ValidationError(
-        f"File path '{resolved_path}' is outside allowed directories configured by "
-        "NOTEBOOKLM_ALLOWED_FILE_DIRS."
+
+def validate_file_upload_path(file_path: str) -> Path:
+    """Validate a local upload path and return its canonical resolved Path.
+
+    Callers MUST pass the returned path to ``client.add_file()`` so validation
+    and file opening refer to the same canonical target.
+
+    Enforces:
+      1. Non-empty path string.
+      2. ``NOTEBOOKLM_ALLOWED_FILE_DIRS`` containment when configured (entries
+         are stripped; whitespace-only values are treated as unset).
+      3. An always-on sensitive-directory, sensitive-filename, and system-root
+         denylist evaluated on the symlink-resolved path.
+    """
+    if not file_path or not file_path.strip():
+        raise ValidationError("file_path is required for source_type='file'")
+    if "\x00" in file_path:
+        raise ValidationError("Invalid file path: NUL byte is not allowed.")
+
+    try:
+        resolved_path = Path(file_path).expanduser().resolve()
+    except (RuntimeError, ValueError) as e:
+        raise ValidationError(f"Could not resolve file path '{file_path}': {e}") from e
+
+    configured_dirs = os.environ.get("NOTEBOOKLM_ALLOWED_FILE_DIRS", "")
+    allowed_entries = [
+        entry.strip() for entry in configured_dirs.split(os.pathsep) if entry.strip()
+    ]
+    if allowed_entries:
+        try:
+            allowed_dirs = [Path(directory).expanduser().resolve() for directory in allowed_entries]
+        except (RuntimeError, ValueError) as e:
+            raise ValidationError(
+                f"Could not resolve NOTEBOOKLM_ALLOWED_FILE_DIRS entry: {e}"
+            ) from e
+        if not any(_is_within(resolved_path, directory) for directory in allowed_dirs):
+            raise ValidationError(
+                f"File path '{resolved_path}' is outside allowed directories configured by "
+                "NOTEBOOKLM_ALLOWED_FILE_DIRS."
+            )
+
+    for part in resolved_path.parts:
+        if part.lower() in _BLOCKED_UPLOAD_DIRS_LOWER:
+            raise ValidationError(
+                f"Refusing to read from sensitive directory: {resolved_path}. "
+                "Choose a different file path."
+            )
+
+    filename_lower = resolved_path.name.lower()
+    if (
+        filename_lower in _SENSITIVE_FILES_LOWER
+        or filename_lower == ".env"
+        or filename_lower.startswith(".env.")
+    ):
+        raise ValidationError(
+            f"Refusing to read sensitive file: {resolved_path.name}. Choose a different file path."
+        )
+
+    for root in _blocked_system_roots():
+        if _is_within(resolved_path, root.resolve()):
+            raise ValidationError(
+                f"Refusing to read from sensitive system directory: {resolved_path}. "
+                "Choose a different file path."
+            )
+
+    return resolved_path
+
+
+def _validate_file_path_allowlist(file_path: str) -> Path:
+    """Backward-compatible wrapper for :func:`validate_file_upload_path`."""
+    return validate_file_upload_path(file_path)
+
+
+class FileUploadPreview(TypedDict):
+    """Validated metadata returned before confirming a local file upload."""
+
+    file_path: str
+    filename: str
+    extension: str
+    size_bytes: int | None
+
+
+def prepare_file_upload(file_path: str | None) -> FileUploadPreview:
+    """Validate a local upload path and return preview metadata without uploading."""
+    if not file_path:
+        raise ValidationError("file_path is required for source_type='file'")
+
+    resolved_path = validate_file_upload_path(file_path)
+
+    if resolved_path.exists() and resolved_path.is_dir():
+        raise ValidationError(f"Path is a directory, not a file: {resolved_path}")
+
+    file_extension = resolved_path.suffix.lower()
+    if file_extension not in SUPPORTED_FILE_EXTENSIONS:
+        raise ValidationError(
+            f"Unsupported file type: {file_extension or '[none]'}\n"
+            "Supported types: "
+            f"{', '.join(sorted(SUPPORTED_FILE_EXTENSIONS))}"
+        )
+
+    size_bytes = (
+        resolved_path.stat().st_size if resolved_path.exists() and resolved_path.is_file() else None
     )
+    return {
+        "file_path": str(resolved_path),
+        "filename": resolved_path.name,
+        "extension": file_extension,
+        "size_bytes": size_bytes,
+    }
 
 
 class AddSourceResult(TypedDict):
@@ -216,7 +339,7 @@ def add_source(
         elif source_type == "file":
             if not file_path:
                 raise ValidationError("file_path is required for source_type='file'")
-            _validate_file_path_allowlist(file_path)
+            resolved_path = validate_file_upload_path(file_path)
             # If a custom title was supplied we must wait for the source to be
             # registered server-side before renaming — the NotebookLM rename
             # RPC accepts the call and returns success data for a source that
@@ -225,9 +348,12 @@ def add_source(
             # when rename fires.
             effective_wait = wait or bool(title)
             result = client.add_file(
-                notebook_id, file_path, wait=effective_wait, wait_timeout=wait_timeout
+                notebook_id,
+                str(resolved_path),
+                wait=effective_wait,
+                wait_timeout=wait_timeout,
             )
-            fallback_title = str(file_path).split("/")[-1]
+            fallback_title = resolved_path.name
             # `client.add_file` doesn't accept a title parameter (the NotebookLM
             # upload RPC uses the filename), so we apply the caller's title via
             # a follow-up rename_source call. Without this, --title was silently

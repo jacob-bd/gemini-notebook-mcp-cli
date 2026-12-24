@@ -1824,6 +1824,16 @@ def _wait_for_page_ready(ws_url: str, timeout: int = 30) -> tuple[str, bool]:
         return "", False
 
 
+_METADATA_GRACE_SECONDS = 10.0
+
+
+def get_page_ready_state(ws_url: str) -> str:
+    """Get document.readyState for the current page."""
+    result = execute_cdp_command(ws_url, "Runtime.evaluate", {"expression": "document.readyState"})
+    value = result.get("result", {}).get("value", "")
+    return value if isinstance(value, str) else ""
+
+
 def extract_cookies_from_page(
     cdp_http_url: str,
     wait_for_login: bool = True,
@@ -1852,8 +1862,12 @@ def extract_cookies_from_page(
 
     # Anonymous landing pages use the same host and have page metadata too.
     # Only accept the app's CSRF token together with signed-in Google cookies.
+    # Also wait briefly for streamed metadata (email and build label) that
+    # Google emits after the CSRF token in the HTML payload.
     start_time = time.time()
     last_log_at = 0
+    auth_ready_at: float | None = None
+    last_valid_snapshot: tuple[str, list[dict[str, Any]], str, str] | None = None
     if wait_for_login:
         _logger.warning("Waiting for sign-in in browser window (timeout: %ds)...", login_timeout)
     while True:
@@ -1864,11 +1878,24 @@ def extract_cookies_from_page(
                 cookies = get_page_cookies(ws_url)
                 csrf_token = extract_csrf_token(html)
                 if csrf_token and validate_cookies(cookies):
-                    break
+                    last_valid_snapshot = (html, cookies, csrf_token, current_url)
+                    if extract_email(html) and extract_build_label(html):
+                        break
+                    now = time.time()
+                    if auth_ready_at is None:
+                        auth_ready_at = now
+                    if (
+                        not wait_for_login
+                        or get_page_ready_state(ws_url) == "complete"
+                        or (now - auth_ready_at) >= _METADATA_GRACE_SECONDS
+                    ):
+                        break
         except Exception:
             pass
         elapsed = time.time() - start_time
         if not wait_for_login or elapsed >= login_timeout:
+            if last_valid_snapshot is not None:
+                break
             raise AuthenticationError(
                 message="Login timeout" if wait_for_login else "Browser is not signed in",
                 hint="Please log in to NotebookLM in the connected browser window.",
@@ -1878,6 +1905,8 @@ def extract_cookies_from_page(
             _logger.warning("Still waiting for sign-in... (%ds elapsed)", last_log_at)
         time.sleep(0.5)
 
+    assert last_valid_snapshot is not None
+    html, cookies, csrf_token, current_url = last_valid_snapshot
     session_id = extract_session_id(html)
     email = extract_email(html)
     build_label = extract_build_label(html)

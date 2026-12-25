@@ -32,6 +32,7 @@ def browser(monkeypatch):
         lambda url: {"url": "https://notebook.google.com/", "webSocketDebuggerUrl": "ws://page"},
     )
     monkeypatch.setattr(cdp, "get_current_url", lambda ws: "https://notebook.google.com/")
+    monkeypatch.setattr(cdp, "get_page_ready_state", lambda ws: "complete")
     monkeypatch.setattr(
         cdp,
         "get_page_html",
@@ -56,6 +57,7 @@ def test_login_waits_through_anonymous_landing_page(browser):
 
     result = cdp.extract_cookies_from_page("http://127.0.0.1:9223", login_timeout=3)
 
+    assert browser["elapsed"] == 1.0
     assert result["csrf_token"] == "real-csrf"
     assert result["session_id"] == "456"
     assert result["cookies"] == AUTHENTICATED_COOKIES

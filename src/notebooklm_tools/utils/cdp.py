@@ -1827,10 +1827,17 @@ def _wait_for_page_ready(ws_url: str, timeout: int = 30) -> tuple[str, bool]:
 _METADATA_GRACE_SECONDS = 10.0
 
 
-def get_page_ready_state(ws_url: str) -> str:
+def get_page_ready_state(ws_url: str, response_timeout: float = 5.0) -> str:
     """Get document.readyState for the current page."""
-    result = execute_cdp_command(ws_url, "Runtime.evaluate", {"expression": "document.readyState"})
-    value = result.get("result", {}).get("value", "")
+    execute_cdp_command(ws_url, "Runtime.enable", response_timeout=response_timeout)
+    result = execute_cdp_command(
+        ws_url,
+        "Runtime.evaluate",
+        {"expression": "document.readyState"},
+        response_timeout=response_timeout,
+    )
+    inner = result.get("result")
+    value = inner.get("value", "") if isinstance(inner, dict) else ""
     return value if isinstance(value, str) else ""
 
 
@@ -1867,6 +1874,7 @@ def extract_cookies_from_page(
     start_time = time.time()
     last_log_at = 0
     auth_ready_at: float | None = None
+    saw_complete = False
     last_valid_snapshot: tuple[str, list[dict[str, Any]], str, str] | None = None
     if wait_for_login:
         _logger.warning("Waiting for sign-in in browser window (timeout: %ds)...", login_timeout)
@@ -1886,21 +1894,30 @@ def extract_cookies_from_page(
                         auth_ready_at = now
                     if (
                         not wait_for_login
-                        or get_page_ready_state(ws_url) == "complete"
+                        or saw_complete
                         or (now - auth_ready_at) >= _METADATA_GRACE_SECONDS
+                        or (now - start_time) >= login_timeout
                     ):
                         break
+                    if get_page_ready_state(ws_url) == "complete":
+                        saw_complete = True
+                        continue
         except Exception:
             pass
-        elapsed = time.time() - start_time
+        now = time.time()
+        elapsed = now - start_time
+        if last_valid_snapshot is not None and (
+            saw_complete
+            or (auth_ready_at is not None and (now - auth_ready_at) >= _METADATA_GRACE_SECONDS)
+            or elapsed >= login_timeout
+        ):
+            break
         if not wait_for_login or elapsed >= login_timeout:
-            if last_valid_snapshot is not None:
-                break
             raise AuthenticationError(
                 message="Login timeout" if wait_for_login else "Browser is not signed in",
                 hint="Please log in to NotebookLM in the connected browser window.",
             )
-        if int(elapsed) - last_log_at >= 30:
+        if auth_ready_at is None and int(elapsed) - last_log_at >= 30:
             last_log_at = int(elapsed)
             _logger.warning("Still waiting for sign-in... (%ds elapsed)", last_log_at)
         time.sleep(0.5)

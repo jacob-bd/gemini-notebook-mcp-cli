@@ -99,9 +99,6 @@ nlm skill install hermes
 # Claude Code
 claude mcp add gemini-notebook-mcp -- notebooklm-mcp
 
-# Gemini CLI
-gemini mcp add --scope user gemini-notebook-mcp -- notebooklm-mcp
-
 # Claude Desktop (detects regular and Relay AI/3P profiles)
 nlm setup add claude-desktop
 # Or select Relay AI / Claude 3P explicitly
@@ -137,9 +134,6 @@ cause of "Hermes picked the wrong tool" symptoms:
 # Claude Code
 claude mcp remove notebooklm          # (or whatever the old name was)
 
-# Gemini CLI
-gemini mcp remove notebooklm
-
 # Hermes / others: edit the client config directly
 ```
 
@@ -152,7 +146,6 @@ If you are not sure what is registered, list everything:
 
 ```bash
 claude mcp list                       # Claude Code
-gemini mcp list                       # Gemini CLI
 ```
 
 ### 5. Restart your agent

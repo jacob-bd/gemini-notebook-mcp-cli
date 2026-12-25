@@ -390,12 +390,11 @@ nlm install skill claude-code
 nlm list skills
 ```
 
-**Gemini CLI, Codex, and other agent CLIs** all install to `~/.agents/skills/nlm-skill/` (`.agents/skills/` at project level). These three targets are interchangeable aliases:
+**Codex, ChatGPT desktop, and other agent CLIs** all install to `~/.agents/skills/nlm-skill/` (`.agents/skills/` at project level). These targets are interchangeable aliases:
 
 ```bash
 nlm skill install agents      # Generic name
 nlm skill install codex       # Alias for OpenAI Codex CLI
-nlm skill install gemini-cli  # Alias for Google Gemini CLI
 ```
 
 **Alef Agent** (CLI target `alef-agent`) is separate: it installs under `~/.alef-agent/workspace/skills/nlm-skill/` with tool-specific skill frontmatter, not under `.agents/skills/`.
@@ -404,7 +403,7 @@ nlm skill install gemini-cli  # Alias for Google Gemini CLI
 nlm skill install alef-agent
 ```
 
-**Supported Tools:** `claude-code`, `cursor`, `agents`, `gemini-cli`, `codex`, `opencode`, `antigravity`, `cline`, `openclaw`, `alef-agent`, `other`
+**Supported Tools:** `claude-code`, `cursor`, `agents`, `codex`, `opencode`, `antigravity`, `cline`, `openclaw`, `alef-agent`, `other`
 
 **Claude Desktop Chat/Cowork and claude.ai** only load skills uploaded to your
 Claude account, not local skill folders (the desktop app's **Code** tab is
@@ -431,12 +430,12 @@ nlm setup add github-copilot    # Direct command: Configure current workspace (.
 nlm setup add claude-desktop    # Configure detected Claude Desktop profile(s)
 nlm setup add claude-desktop --profile 3p  # Select Relay AI / 3P explicitly
 nlm setup remove claude-desktop --profile regular  # Remove from regular explicitly
-nlm setup add gemini            # Write ~/.gemini/settings.json
+nlm setup add gemini-app        # Guided Local MCP setup for Gemini desktop app
 nlm setup add cursor            # Write ~/.cursor/mcp.json
 nlm setup add windsurf          # Write mcp_config.json
 nlm setup add json              # Generate JSON config for any tool
 
-nlm setup remove gemini         # Remove from Gemini CLI
+nlm setup remove cursor         # Remove from Cursor
 
 nlm setup list                  # Show all clients and config status
 ```
@@ -494,7 +493,7 @@ configurations and installed skills, presenting a checklist grouped into
   safely refuses to modify it and prints the exact path with instructions for
   manual removal.
 
-**Supported Clients:** `claude-code`, `claude-desktop`, `gemini`, `github-copilot`, `cursor`, `windsurf`, `cline`, `antigravity`, `codex`, `opencode`
+**Supported Clients:** `claude-code`, `claude-desktop`, `gemini-app` (guided), `github-copilot`, `cursor`, `windsurf`, `cline`, `antigravity`, `codex`, `opencode`
 
 **For unsupported tools:** Choose **Copy MCP setup for a tool not listed** in `nlm setup`. It copies the standard snippet (full path to `notebooklm-mcp`) to the clipboard; **Advanced options** cover the other formats. `nlm setup add json` also generates a snippet directly. Choose between uvx or regular mode, full path or command name, and whether to include the `mcpServers` wrapper. The result is printed and can be copied to clipboard.
 

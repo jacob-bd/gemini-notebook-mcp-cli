@@ -25,7 +25,7 @@ app = typer.Typer(
 
 _HOME = Path.home()
 
-# Shared paths: agents, gemini-cli, codex, and antigravity (project) all install here
+# Shared paths: agents, codex, chatgpt-desktop, and antigravity (project) all install here
 _AGENTS_USER = _HOME / ".agents" / "skills" / "nlm-skill"
 _AGENTS_PROJECT = Path(".agents/skills/nlm-skill")
 
@@ -72,16 +72,8 @@ TOOL_CONFIGS: dict[str, ToolConfig] = {
         "user": _AGENTS_USER,
         "project": _AGENTS_PROJECT,
         "format": "skill.md",
-        "description": "Generic agent skill (Gemini CLI, Codex, and others)",
+        "description": "Generic agent skill (Codex, ChatGPT desktop, and others)",
         "root_dirs": [_HOME / ".agents"],
-    },
-    "gemini-cli": {
-        "user": _AGENTS_USER,
-        "project": _AGENTS_PROJECT,
-        "format": "skill.md",
-        "description": "Google Gemini CLI",
-        "binary": "gemini",
-        "root_dirs": [_HOME / ".agents", _HOME / ".gemini"],
     },
     "codex": {
         "user": _AGENTS_USER,
@@ -95,7 +87,7 @@ TOOL_CONFIGS: dict[str, ToolConfig] = {
         "user": _AGENTS_USER,
         "project": _AGENTS_PROJECT,
         "format": "skill.md",
-        "description": "ChatGPT desktop app (shared with Codex / Gemini CLI)",
+        "description": "ChatGPT desktop app (shared with Codex)",
         "root_dirs": [_HOME / ".codex", _HOME / ".agents"],
     },
     "opencode": {
@@ -584,7 +576,7 @@ This directory contains NotebookLM skill files in multiple formats.
 ## Formats Available
 
 ### nlm-skill/
-- `SKILL.md` - Main skill file for Claude Code, OpenCode, Gemini CLI, Antigravity, Codex
+- `SKILL.md` - Main skill file for Claude Code, OpenCode, Antigravity, Codex
 - `references/` - Additional reference documentation
 
 This is the standard skill directory structure used by all automated installations.
@@ -604,7 +596,7 @@ cp -r nlm-skill ~/.claude/skills/
 cp -r nlm-skill ~/.config/opencode/skills/
 ```
 
-### Gemini CLI / Codex / Agents (cross-tool compatible)
+### Codex / Agents (cross-tool compatible)
 ```bash
 cp -r nlm-skill ~/.agents/skills/
 ```
@@ -622,7 +614,7 @@ cp -r nlm-skill ~/.hermes/skills/
 Or for project-level installation, copy to:
 - Claude Code: `.claude/skills/`
 - OpenCode: `.opencode/skills/`
-- Gemini CLI / Codex: `.agents/skills/`
+- Codex / Agents: `.agents/skills/`
 - Antigravity: `.agents/skills/`
 - Hermes: `.hermes/skills/`
 
@@ -635,8 +627,7 @@ nlm skill install <tool>
 
 Where `<tool>` is: claude-code, cursor, agents, opencode, antigravity, hermes, cline, openclaw, alef-agent.
 
-> **Note:** `agents` replaces the old `gemini-cli` and `codex` entries. The `.agents/skills/`
-> path is the cross-tool compatible alias supported by Gemini CLI (v0.33.1+), Codex, and others.
+> **Note:** The `.agents/skills/` path is the cross-tool compatible location supported by Codex, ChatGPT desktop, Antigravity (project level), and other agent tools.
 """
 
     (install_path / "README.md").write_text(readme_content, encoding="utf-8")

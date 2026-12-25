@@ -1,6 +1,6 @@
 ---
 name: nlm-skill
-version: "0.21.2"
+version: "0.21.3"
 description: Expert guide for Gemini Notebook (formerly NotebookLM) via nlm CLI and MCP server. Use for notebooks, sources, research, cited chat, and Studio artifacts like podcasts, immersive audio, comics, video, and sites.
 ---
 

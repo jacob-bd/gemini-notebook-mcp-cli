@@ -231,8 +231,6 @@ def scan_mcp_targets() -> list[SetupTarget]:
         if client_id == "claude-desktop":
             paths = setup._claude_desktop_profile_paths()
             dest = next(iter(paths.values())) if paths else setup._claude_desktop_config_path()
-        elif client_id == "gemini":
-            dest = setup._gemini_config_path()
         elif client_id == "cursor":
             dest = setup._cursor_config_path()
         elif client_id == "windsurf":
@@ -245,9 +243,6 @@ def scan_mcp_targets() -> list[SetupTarget]:
             dest = setup._opencode_config_path()
 
         skill_id = client_id if client_id in skill.TOOL_CONFIGS else None
-        if client_id == "gemini":
-            # Gemini CLI shares the "agents" skill file (TOOL_CONFIGS key "gemini-cli").
-            skill_id = "gemini-cli"
         if client_id == "claude-desktop":
             # Claude desktop is MCP-only unless claude-code is installed
             skill_id = None
@@ -283,8 +278,6 @@ def add_one_mcp(client: str, *, repair: bool = False) -> bool:
         return setup._setup_claude_desktop(profile=profile_name)
     elif client == "claude-code":
         return setup._setup_claude_code()
-    elif client == "gemini":
-        return setup._setup_gemini()
     elif client == "cursor":
         return setup._setup_cursor()
     elif client == "windsurf":
@@ -357,8 +350,11 @@ def run_add(selected: list[str]) -> list[SetupResult]:
 
 
 UPLOAD_ROW_LABEL = "Claude Desktop / claude.ai / Gemini app"
+GEMINI_APP_ROW_VALUE = "gemini-app"
+GEMINI_APP_ROW_LABEL = "Gemini desktop app"
 _RESULT_TARGET_LABELS = {
     "claude-desktop-upload": UPLOAD_ROW_LABEL,
+    GEMINI_APP_ROW_VALUE: GEMINI_APP_ROW_LABEL,
 }
 
 
@@ -384,6 +380,7 @@ def _display_results_summary(title: str, results: list[SetupResult]) -> None:
             "newer": "[cyan]✓ newer kept[/cyan]",
             "removed": "[green]✓ removed[/green]",
             "created": "[green]✓ created[/green]",
+            "guided": "[cyan]✓ guided[/cyan]",
             "skipped": "[yellow]skipped[/yellow]",
             "failed": "[red]✗ failed[/red]",
             "partial": "[yellow]⚠ partial[/yellow]",
@@ -751,6 +748,19 @@ def build_connect_rows(detected: list[SetupTarget]) -> list[PickerRow]:
     return needs_fix + not_yet + already
 
 
+def with_gemini_app_row(rows: list[PickerRow]) -> list[PickerRow]:
+    """Insert the always-offered Gemini desktop app row above Already connected."""
+    manual_row = PickerRow(
+        "Manual setup",
+        GEMINI_APP_ROW_LABEL,
+        GEMINI_APP_ROW_VALUE,
+        note="· shows values to paste",
+    )
+    active = [row for row in rows if row.group != "Already connected"]
+    already = [row for row in rows if row.group == "Already connected"]
+    return [*active, manual_row, *already]
+
+
 def _flow_add() -> int:
     """Interactive Add MCP flow."""
     console.print("\n[bold]Scanning for installed AI tools...[/bold]\n")
@@ -758,14 +768,16 @@ def _flow_add() -> int:
     detected = [t for t in targets if t.installed]
 
     if not detected:
-        console.print("[yellow]No supported MCP clients detected on your system.[/yellow]")
-        console.print("You can still install the skill for a detected skill-capable tool.")
-        return 0 if _flow_skill_offer([]) else 130
+        console.print(
+            "[dim]No auto-configurable MCP clients detected; "
+            "Gemini desktop app manual setup is available below.[/dim]"
+        )
 
     connect_rows = build_connect_rows(detected)
-    if all(row.disabled for row in connect_rows):
-        console.print("[green]✓[/green] All detected AI tools are already connected.")
-        return 0 if _flow_skill_offer([]) else 130
+    if detected and all(row.disabled for row in connect_rows):
+        console.print("[green]✓[/green] All detected auto-setup tools are already connected.")
+
+    connect_rows = with_gemini_app_row(connect_rows)
 
     console.print(f"[dim]{LEGEND_CONNECT}[/dim]")
     selected = ask_checkbox_with_back(
@@ -785,14 +797,31 @@ def _flow_add() -> int:
         console.print("[dim]No tools selected.[/dim]")
         return 0 if _flow_skill_offer([]) else 130
 
-    results = run_add(selected)
+    show_gemini_app = GEMINI_APP_ROW_VALUE in selected
+    auto_selected = [client for client in selected if client != GEMINI_APP_ROW_VALUE]
+
+    results = run_add(auto_selected) if auto_selected else []
+    if show_gemini_app:
+        results.append(SetupResult(GEMINI_APP_ROW_VALUE, "guided", None, (), "Follow steps below"))
     _display_results_summary("Connection Results", results)
+    if show_gemini_app:
+        setup._setup_gemini_app()
 
     # Only claim success in the skill offer if at least one connection landed.
     connected_ok = any(r.status in {"configured", "already", "repaired"} for r in results)
+    guided_only = show_gemini_app and not auto_selected
 
     # Offer optional skill
-    return 0 if _flow_skill_offer(selected, post_connect=True, connected_ok=connected_ok) else 130
+    return (
+        0
+        if _flow_skill_offer(
+            selected,
+            post_connect=not guided_only,
+            connected_ok=connected_ok,
+            guided_only=guided_only,
+        )
+        else 130
+    )
 
 
 def build_skill_rows(tool_options, level: str, selected_mcp_ids: list[str]) -> list[PickerRow]:
@@ -825,8 +854,8 @@ def build_skill_rows(tool_options, level: str, selected_mcp_ids: list[str]) -> l
 UPLOAD_ROW_VALUE = "claude-desktop-upload"
 
 
-def with_upload_row(rows: list[PickerRow]) -> list[PickerRow]:
-    """Append the always-offered, never pre-ticked Claude / Gemini upload row."""
+def with_upload_row(rows: list[PickerRow], *, checked: bool = False) -> list[PickerRow]:
+    """Append the always-offered Claude / Gemini upload row."""
     state = _packaged_skill_version_state()
     if not state["installed"]:
         note = "· creates a file to upload"
@@ -836,7 +865,7 @@ def with_upload_row(rows: list[PickerRow]) -> list[PickerRow]:
         note = f"· v{state['version']} zip created · rebuild"
     return [
         *rows,
-        PickerRow(None, UPLOAD_ROW_LABEL, UPLOAD_ROW_VALUE, note=note),
+        PickerRow(None, UPLOAD_ROW_LABEL, UPLOAD_ROW_VALUE, checked=checked, note=note),
     ]
 
 
@@ -872,6 +901,7 @@ def _flow_skill_offer(
     post_connect: bool = False,
     connected_ok: bool = True,
     ask_first: bool = True,
+    guided_only: bool = False,
 ) -> bool:
     """Skill installation: an optional offer after connecting (ask_first), or the
     standalone "Add the skill" door, which goes straight to the choices."""
@@ -879,7 +909,9 @@ def _flow_skill_offer(
     console.print("Teaches your AI tools how to use Gemini Notebook well.\n")
 
     if ask_first:
-        if post_connect and connected_ok:
+        if guided_only:
+            prompt = "Also generate the Gemini Notebook skill zip? (highly recommended)"
+        elif post_connect and connected_ok:
             prompt = "Connection added. Also add the skill? (recommended)"
         elif post_connect:
             # The connection failed; don't claim it succeeded.
@@ -891,6 +923,13 @@ def _flow_skill_offer(
             return False
         if not want_skill:
             return True
+
+    if guided_only:
+        upload = _make_upload_zip()
+        _display_results_summary("Skill Setup Results", [upload])
+        if upload.status == "created" and upload.destination is not None:
+            _show_upload_steps(upload.destination)
+        return True
 
     level_choice = ask_with_back(
         questionary.select(
@@ -910,9 +949,9 @@ def _flow_skill_offer(
     level = "user" if "projects" in level_choice else "project"
 
     # Determine eligible tools
-    # Deduplicate shared targets: codex, chatgpt-desktop, gemini-cli all share "agents"
+    # Deduplicate shared targets: codex and chatgpt-desktop share "agents"
     tool_options = [
-        ("agents", "Agents / Codex / ChatGPT / Gemini CLI", ["codex", "gemini"]),
+        ("agents", "Agents / Codex / ChatGPT", ["codex"]),
         ("claude-code", "Claude Code CLI", ["claude-code"]),
         ("cursor", "Cursor AI editor", ["cursor"]),
         ("opencode", "OpenCode assistant", ["opencode"]),
@@ -922,7 +961,10 @@ def _flow_skill_offer(
         ("openclaw", "OpenClaw framework", ["openclaw"]),
     ]
 
-    skill_rows = with_upload_row(build_skill_rows(tool_options, level, selected_mcp_ids))
+    skill_rows = with_upload_row(
+        build_skill_rows(tool_options, level, selected_mcp_ids),
+        checked=GEMINI_APP_ROW_VALUE in selected_mcp_ids,
+    )
 
     console.print(f"[dim]{LEGEND_SELECT}[/dim]")
     chosen_skills = ask_checkbox_with_back(
@@ -1081,7 +1123,6 @@ def scan_removable() -> list[SetupTarget]:
         ("windsurf", "Windsurf", setup._windsurf_config_path),
         ("cline", "Cline", setup._cline_config_path),
         ("antigravity", "Antigravity", setup._antigravity_config_path),
-        ("gemini", "Gemini CLI", setup._gemini_config_path),
         ("opencode", "OpenCode", setup._opencode_config_path),
     ]
     for cid, label, path_fn in standard_clients:
@@ -1113,7 +1154,7 @@ def scan_removable() -> list[SetupTarget]:
                 if installed and path and path not in seen_destinations:
                     seen_destinations.add(path)
                     label = (
-                        "nlm-skill (shared: Codex, ChatGPT, Gemini, Antigravity)"
+                        "nlm-skill (shared: Codex, ChatGPT, Antigravity)"
                         if tool_name == "agents"
                         else f"nlm-skill ({tool_name.replace('-', ' ').title()})"
                     )

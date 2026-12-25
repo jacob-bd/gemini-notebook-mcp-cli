@@ -808,7 +808,7 @@ nlm skill show                              # Display skill content
 - `claude-code` - Claude Code CLI and Desktop (`~/.claude/skills/nlm-skill/`)
 - `cursor` - Cursor AI editor (`~/.cursor/skills/nlm-skill/`)
 - `opencode` - OpenCode AI assistant (`~/.config/opencode/skills/nlm-skill/`)
-- `agents` - Generic agent skill for Gemini CLI, Codex, and others (`~/.agents/skills/nlm-skill/`)
+- `agents` - Generic agent skill for Codex, ChatGPT desktop, and others (`~/.agents/skills/nlm-skill/`)
 - `antigravity` - Antigravity agent framework (`~/.gemini/antigravity/skills/nlm-skill/`)
 - `cline` - Cline CLI terminal agent (`~/.cline/skills/nlm-skill/`)
 - `openclaw` - OpenClaw AI agent framework (`~/.openclaw/workspace/skills/nlm-skill/`)
@@ -829,7 +829,7 @@ available for project-local skills.
 # Install for Claude Code at user level
 nlm skill install claude-code
 
-# Install for Codex/Gemini CLI at project level
+# Install for Codex / Agents at project level
 nlm skill install agents --level project
 
 # Check what's installed
@@ -847,7 +847,7 @@ nlm skill show | head -50
 - `SKILL.md` - Main skill file with Gemini Notebook CLI/MCP documentation
 - `references/` - Additional documentation, including command, troubleshooting, workflow, Studio prompting, and remote MCP guides
 
-For Gemini CLI (v0.33.1+) and Codex, it installs to `~/.agents/skills/nlm-skill/SKILL.md` — the cross-tool compatible path.
+For Codex and ChatGPT desktop, it installs to `~/.agents/skills/nlm-skill/SKILL.md` — the cross-tool compatible path.
 
 **Note:** If the parent directory doesn't exist (e.g., `~/.claude/` for Claude Code), the installer will prompt you to either create it, switch to project-level installation, or cancel.
 
@@ -910,7 +910,7 @@ nlm setup add github-copilot            # Current VS Code workspace
 nlm setup add claude-desktop            # Add to detected Claude Desktop profile(s)
 nlm setup add claude-desktop --profile 3p  # Select Relay AI / 3P explicitly
 nlm setup remove claude-desktop --profile regular  # Remove from regular explicitly
-nlm setup add gemini                    # Add to Gemini CLI config
+nlm setup add gemini-app                # Guided Local MCP setup for Gemini desktop app
 nlm setup add cursor                    # Add to Cursor config
 nlm setup add windsurf                  # Add to Windsurf config
 nlm setup add cline                     # Add to Cline CLI config
@@ -937,7 +937,7 @@ scope. Codex CLI and the ChatGPT desktop app share one MCP config on the same
 host. GitHub Copilot uses the VS Code user profile in the wizard; its direct
 command without `--scope user` configures the current workspace.
 
-**Supported Clients:** claude-code, claude-desktop, gemini, cursor, windsurf, cline, antigravity, codex, github-copilot, opencode
+**Supported Clients:** claude-code, claude-desktop, gemini-app (guided), cursor, windsurf, cline, antigravity, codex, github-copilot, opencode
 
 **Wizard menu:** Show my tools' status · Add the MCP to my tools/agents · Add the skill to my tools/agents · Remove an MCP or skill · Copy MCP setup for a tool not listed · Exit. Only detected tools are listed; nothing is pre-selected in the connect and remove lists; Esc goes back. The wizard needs a real terminal (it exits with a hint when run non-interactively).
 

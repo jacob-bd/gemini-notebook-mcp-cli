@@ -435,7 +435,6 @@ def _check_clients(verbose: bool) -> bool:
         CLIENT_REGISTRY,
         _claude_desktop_profile_paths,
         _cursor_config_path,
-        _gemini_config_path,
         _is_configured,
         _read_json_config,
         _windsurf_config_path,
@@ -477,11 +476,6 @@ def _check_clients(verbose: bool) -> bool:
             status = bool(paths) and any(
                 _is_configured(_read_json_config(path)) for path in paths.values()
             )
-
-        elif client_id == "gemini":
-            path = _gemini_config_path()
-            config = _read_json_config(path)
-            status = _is_configured(config, "notebooklm")
 
         elif client_id == "cursor":
             path = _cursor_config_path()

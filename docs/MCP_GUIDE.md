@@ -10,9 +10,6 @@ uv tool install notebooklm-mcp-cli
 
 # Add to Claude Code
 claude mcp add --scope user gemini-notebook-mcp notebooklm-mcp
-
-# Add to Gemini CLI
-gemini mcp add --scope user gemini-notebook-mcp notebooklm-mcp
 ```
 
 > **Server naming:** Use `gemini-notebook-mcp` as the server name when
@@ -584,11 +581,6 @@ Add to `.vscode/mcp.json`:
     }
   }
 }
-```
-
-### Gemini CLI
-```bash
-gemini mcp add --scope user gemini-notebook-mcp notebooklm-mcp
 ```
 
 </details>

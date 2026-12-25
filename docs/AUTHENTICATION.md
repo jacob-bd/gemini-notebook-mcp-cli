@@ -521,12 +521,6 @@ Once authenticated, add the MCP to your AI tool:
 claude mcp add gemini-notebook-mcp -- notebooklm-mcp
 ```
 
-**Gemini CLI:**
-
-```bash
-gemini mcp add gemini-notebook-mcp notebooklm-mcp
-```
-
 **Manual (settings.json):**
 
 ```json

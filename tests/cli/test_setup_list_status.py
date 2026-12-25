@@ -102,7 +102,6 @@ def test_setup_list_shows_global_copilot_config(tmp_path, monkeypatch, capsys):
     ("client", "path_getter"),
     [
         ("claude-desktop", "_claude_desktop_profile_paths"),
-        ("gemini", "_gemini_config_path"),
         ("cursor", "_cursor_config_path"),
         ("windsurf", "_windsurf_config_path"),
         ("cline", "_cline_config_path"),

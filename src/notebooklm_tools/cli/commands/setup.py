@@ -19,9 +19,11 @@ from pathlib import Path
 import questionary
 import tomlkit
 import typer
+from rich.panel import Panel
 from rich.prompt import Confirm, Prompt
 from rich.syntax import Syntax
 from rich.table import Table
+from rich.text import Text
 
 from notebooklm_tools.cli.setup_safety import (
     ConfigParseError,
@@ -48,7 +50,7 @@ WIZARD_STYLE = questionary.Style(
         ("separator", "fg:#808080"),
         ("instruction", "fg:#808080"),
         ("text", "noreverse"),
-        ("disabled", "fg:#6c6c6c italic"),
+        ("disabled", "fg:#5faf5f"),
     ]
 )
 
@@ -141,6 +143,9 @@ MCP_SERVER_NAME = "gemini-notebook-mcp"
 
 # The executable remains unchanged for compatibility with existing installs.
 MCP_SERVER_CMD = "notebooklm-mcp"
+
+GEMINI_APP_MCP_NAME = "GeminiNotebookMCP"
+GEMINI_APP_MCP_DESCRIPTION = "Allow programmatic access to Gemini Notebook."
 
 # Older releases used these server names. Recognize them for migration and
 # removal, but never write them into new configuration.
@@ -295,7 +300,6 @@ def _old_name_reason(client_id: str) -> str | None:
                 containers.append((tomllib.loads(path.read_text(encoding="utf-8")), "mcp_servers"))
         else:
             path_fn = {
-                "gemini": _gemini_config_path,
                 "cursor": _cursor_config_path,
                 "windsurf": _windsurf_config_path,
                 "cline": _cline_config_path,
@@ -351,11 +355,6 @@ def _add_vscode_mcp_server(
 # =============================================================================
 # Client-specific config paths
 # =============================================================================
-
-
-def _gemini_config_path() -> Path:
-    """Get Gemini CLI config path."""
-    return Path.home() / ".gemini" / "settings.json"
 
 
 def _cursor_config_path(level: str = "user") -> Path:
@@ -805,11 +804,6 @@ CLIENT_REGISTRY = {
         "description": "Anthropic Claude Desktop app",
         "has_auto_setup": True,
     },
-    "gemini": {
-        "name": "Gemini CLI",
-        "description": "Google Gemini CLI",
-        "has_auto_setup": True,
-    },
     "cursor": {
         "name": "Cursor",
         "description": "Cursor AI editor",
@@ -850,12 +844,16 @@ CLIENT_REGISTRY = {
 CLIENT_ALIASES = {
     "copilot": "github-copilot",
     "chatgpt-desktop": "codex",
+    "gemini": "gemini-app",
+    "gemini-desktop": "gemini-app",
 }
 
 
 def _complete_client(ctx, param, incomplete: str) -> list[str]:
     """Shell completion for client names."""
-    all_clients = list(CLIENT_REGISTRY.keys()) + list(CLIENT_ALIASES.keys()) + ["json", "all"]
+    all_clients = (
+        list(CLIENT_REGISTRY.keys()) + list(CLIENT_ALIASES.keys()) + ["gemini-app", "json", "all"]
+    )
     return [name for name in all_clients if name.startswith(incomplete)]
 
 
@@ -1103,36 +1101,6 @@ def _setup_claude_desktop(profile: str | None = None) -> bool:
         _write_json_config(config_path, config)
         console.print(f"[green]✓[/green] Added to Claude Desktop ({profile_name})")
         console.print(f"  [dim]{config_path}[/dim]")
-    return True
-
-
-def _setup_gemini() -> bool:
-    """Add MCP to Gemini CLI config."""
-    config_path = _gemini_config_path()
-    config = _read_json_config(config_path)
-
-    migrated = _migrate_legacy_mcp_entry(config, "mcpServers")
-    if _is_configured(config):
-        if migrated:
-            _write_json_config(config_path, config)
-            console.print(f"[green]✓[/green] Updated Gemini CLI to {MCP_SERVER_NAME}")
-        else:
-            console.print("[green]✓[/green] Already configured in Gemini CLI")
-        return True
-
-    console.print(
-        "[yellow]Note:[/yellow] Gemini CLI requires [bold]trust: true[/bold] for this MCP "
-        "server to function. This grants the server permission to run shell commands and "
-        "access files without per-action prompts."
-    )
-    if not Confirm.ask(f"Grant elevated trust to {MCP_SERVER_NAME} in Gemini CLI?", default=True):
-        console.print("[yellow]Skipped.[/yellow] Re-run setup to add trust later.")
-        return False
-
-    _add_mcp_server(config, extra={"trust": True})
-    _write_json_config(config_path, config)
-    console.print("[green]✓[/green] Added to Gemini CLI")
-    console.print(f"  [dim]{config_path}[/dim]")
     return True
 
 
@@ -1537,7 +1505,6 @@ def _detect_tool(client_id: str) -> bool:
 
     detection: dict[str, tuple[str | None, list[Path]]] = {
         "claude-code": ("claude", [_home / ".claude"]),
-        "gemini": ("gemini", [_gemini_config_path().parent]),
         "cursor": ("cursor", [_home / ".cursor"]),
         "github-copilot": ("code", [_github_copilot_config_path().parent]),
         "windsurf": (None, [_windsurf_config_path().parent]),
@@ -1572,9 +1539,6 @@ def _is_already_configured(client_id: str) -> bool:
             return bool(paths) and all(
                 _is_configured(_read_json_config(path)) for path in paths.values()
             )
-        elif client_id == "gemini":
-            config = _read_json_config(_gemini_config_path())
-            return _is_configured(config)
         elif client_id == "github-copilot":
             config = _read_json_config(_github_copilot_config_path())
             return _is_vscode_mcp_configured(config)
@@ -1698,7 +1662,6 @@ def _setup_all() -> None:
     setup_fns = {
         "claude-code": _setup_claude_code,
         "claude-desktop": _setup_claude_desktop,
-        "gemini": _setup_gemini,
         "cursor": _setup_cursor,
         "windsurf": _setup_windsurf,
         "cline": _setup_cline,
@@ -1776,6 +1739,57 @@ def _note_if_path_undetected() -> None:
             "[dim]Note: couldn't find notebooklm-mcp on your PATH, so this uses the bare "
             "command. If your tool can't start it, replace it with the full path.[/dim]"
         )
+
+
+def gemini_app_mcp_instructions(command: str | None = None) -> list[str]:
+    """Return step-by-step instructions for adding Local MCP in the Gemini desktop app."""
+    cmd = command or _default_server_command()
+    return [
+        "The Gemini desktop app stores Local MCP settings internally, so",
+        "nlm setup cannot write them automatically.",
+        "",
+        "In the Gemini desktop app:",
+        "",
+        '1. Open Customize > Connectors > click "+ Custom"',
+        "2. Choose Local MCP",
+        "3. Enter these values:",
+        "",
+        f"   Name:         {GEMINI_APP_MCP_NAME} (or any name you prefer)",
+        f"   Description:  {GEMINI_APP_MCP_DESCRIPTION}",
+        f"   Command:      {cmd}",
+        '   Permissions:  [x] Check "Allow full file access"',
+        "                 (lets the server read your saved login and files)",
+        "",
+        "4. Click Next to connect.",
+        "",
+        f"Tip: Use @{GEMINI_APP_MCP_NAME} (or your chosen name) in chat, or run in Task mode.",
+        "",
+        "Highly recommended: also add the Gemini Notebook skill.",
+        'Generate the zip via "nlm setup" > Add the skill (or choose Yes in',
+        "the next step), then upload it in Gemini under Customize > Skills > Add.",
+    ]
+
+
+def _setup_gemini_app() -> None:
+    """Print guided Local MCP setup values for the Gemini desktop app."""
+    cmd = _default_server_command()
+    console.print()
+    console.print(
+        Panel(
+            Text("\n".join(gemini_app_mcp_instructions(cmd))),
+            title="Gemini desktop app (Local MCP)",
+            border_style="cyan",
+        )
+    )
+    console.print()
+
+    from notebooklm_tools.cli.commands.setup_wizard import copy_to_clipboard
+
+    if copy_to_clipboard(cmd):
+        console.print("[green]✓[/green] Command path copied to clipboard")
+    else:
+        console.print("[dim]Copy the Command path manually — no clipboard utility available.[/dim]")
+    _note_if_path_undetected()
 
 
 def _setup_json() -> None:
@@ -1884,17 +1898,21 @@ def setup_add(
         nlm setup add claude-code
         nlm setup add claude-desktop
         nlm setup add claude-desktop --profile 3p
-        nlm setup add gemini
         nlm setup add github-copilot
         nlm setup add cursor
         nlm setup add windsurf
         nlm setup add cline
         nlm setup add antigravity
         nlm setup add opencode
+        nlm setup add gemini-app  # Guided Local MCP setup for Gemini desktop app
         nlm setup add json
         nlm setup add all         # Interactive — detect and configure all
     """
     client = CLIENT_ALIASES.get(client, client)
+
+    if client == "gemini-app":
+        _setup_gemini_app()
+        return
 
     if client == "json":
         _setup_json()
@@ -1914,7 +1932,7 @@ def setup_add(
         return
 
     if client not in CLIENT_REGISTRY:
-        valid = ", ".join(list(CLIENT_REGISTRY.keys()) + ["json", "all"])
+        valid = ", ".join(list(CLIENT_REGISTRY.keys()) + ["gemini-app", "json", "all"])
         console.print(f"[red]Error:[/red] Unknown client '{client}'")
         console.print(f"Available clients: {valid}")
         raise typer.Exit(1)
@@ -1944,7 +1962,6 @@ def setup_add(
     setup_fn = {
         "claude-code": _setup_claude_code,
         "claude-desktop": _setup_claude_desktop,
-        "gemini": _setup_gemini,
         "github-copilot": lambda: _setup_github_copilot(scope=scope or "project"),
         "cursor": _setup_cursor,
         "windsurf": _setup_windsurf,
@@ -1990,12 +2007,19 @@ def setup_remove(
     Remove Gemini Notebook MCP server from an AI tool.
 
     Examples:
-        nlm setup remove gemini
+        nlm setup remove cursor
         nlm setup remove claude-desktop --profile 3p
         nlm setup remove github-copilot
         nlm setup remove all
     """
     client = CLIENT_ALIASES.get(client, client)
+
+    if client == "gemini-app":
+        console.print(
+            "[yellow]Note:[/yellow] The Gemini desktop app stores Local MCP settings internally. "
+            "Remove your Gemini Notebook connector directly in Gemini under Customize > Connectors."
+        )
+        return
 
     if client == "all":
         if profile is not None:
@@ -2186,7 +2210,6 @@ def _remove_single(client: str, profile: str | None = None, scope: str = "projec
 
     # JSON config-based clients
     config_paths = {
-        "gemini": _gemini_config_path(),
         "cursor": _cursor_config_path(),
         "windsurf": _windsurf_config_path(),
         "cline": _cline_config_path(),
@@ -2324,16 +2347,6 @@ def setup_list() -> None:
                     display_path,
                 )
             continue
-
-        elif client_id == "gemini":
-            path = _gemini_config_path()
-            try:
-                config = _read_json_config(path)
-                if _is_configured(config):
-                    status = "[green]✓[/green]"
-            except (OSError, ConfigParseError):
-                status = "[dim]?[/dim]"
-            config_path = str(path).replace(str(Path.home()), "~")
 
         elif client_id == "github-copilot":
             found = False

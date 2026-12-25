@@ -331,5 +331,5 @@ class Wizard:
 def env_without_real_tools() -> None:
     """Assert the sandbox PATH can't reach real claude/codex installs."""
     for d in ("/usr/bin", "/bin"):
-        for tool in ("claude", "codex", "cursor", "code", "gemini", "opencode"):
+        for tool in ("claude", "codex", "cursor", "code", "opencode"):
             assert not os.path.exists(os.path.join(d, tool)), f"real {tool} found in {d}"

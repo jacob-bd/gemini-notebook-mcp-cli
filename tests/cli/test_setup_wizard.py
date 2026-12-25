@@ -70,24 +70,24 @@ def test_run_add_records_backups(tmp_path, monkeypatch):
     fake_home.mkdir()
     monkeypatch.setattr(Path, "home", lambda: fake_home)
 
-    target_gemini = setup_wizard.SetupTarget(
-        "gemini", "Gemini CLI", True, False, Path("/tmp/gemini.json"), "agents"
+    target_cursor = setup_wizard.SetupTarget(
+        "cursor", "Cursor", True, False, Path("/tmp/cursor.json"), "cursor"
     )
-    monkeypatch.setattr(setup_wizard, "scan_mcp_targets", lambda: [target_gemini])
+    monkeypatch.setattr(setup_wizard, "scan_mcp_targets", lambda: [target_cursor])
 
     def mock_add(client, repair=False):
-        setup.backup_existing(tmp_path / "mock.json", label="gemini-backup")
+        setup.backup_existing(tmp_path / "mock.json", label="cursor-backup")
         return True
 
     # create file to back up
     (tmp_path / "mock.json").write_text("{}")
     monkeypatch.setattr(setup_wizard, "add_one_mcp", mock_add)
 
-    results = setup_wizard.run_add(["gemini"])
+    results = setup_wizard.run_add(["cursor"])
     assert len(results) == 1
     assert results[0].status == "configured"
     assert len(results[0].backup_paths) == 1
-    assert results[0].backup_paths[0].name.endswith("-gemini-backup")
+    assert results[0].backup_paths[0].name.endswith("-cursor-backup")
 
 
 def test_add_one_mcp_routes_copilot_to_user_scope(monkeypatch):
@@ -126,6 +126,11 @@ def test_flow_add_passes_selected_targets_and_has_no_select_all_pseudo(monkeypat
 
 def test_flow_add_offers_skill_when_only_skill_capable_tools_exist(monkeypatch):
     monkeypatch.setattr(setup_wizard, "scan_mcp_targets", lambda: [])
+    monkeypatch.setattr(
+        setup_wizard.questionary,
+        "checkbox",
+        lambda *args, **kwargs: SimpleNamespace(ask=lambda: []),
+    )
     offers = []
     monkeypatch.setattr(
         setup_wizard,
@@ -139,6 +144,11 @@ def test_flow_add_offers_skill_when_only_skill_capable_tools_exist(monkeypatch):
 
 def test_flow_add_returns_cancel_status_from_skill_prompt(monkeypatch):
     monkeypatch.setattr(setup_wizard, "scan_mcp_targets", lambda: [])
+    monkeypatch.setattr(
+        setup_wizard.questionary,
+        "checkbox",
+        lambda *args, **kwargs: SimpleNamespace(ask=lambda: []),
+    )
     monkeypatch.setattr(
         setup_wizard.questionary,
         "confirm",
@@ -744,7 +754,7 @@ def test_build_skill_rows_flags_upgrade_and_shared(monkeypatch):
     }
     monkeypatch.setattr(skill, "skill_version_state", lambda t, level: states.get(t, default))
     options = [
-        ("agents", "Agents / Codex / ChatGPT / Gemini CLI", ["codex", "gemini"]),
+        ("agents", "Agents / Codex / ChatGPT", ["codex"]),
         ("claude-code", "Claude Code CLI", ["claude-code"]),
     ]
     rows = setup_wizard.build_skill_rows(options, "user", selected_mcp_ids=[])
@@ -782,12 +792,12 @@ def test_build_remove_rows_groups_and_opts_in(monkeypatch, tmp_path):
     assert by_value["skill:agents:user"].checked is False
 
 
-def test_gemini_target_skill_id_resolves_to_shared_skill():
-    targets = {t.id: t for t in setup_wizard.scan_mcp_targets()}
-    gemini = targets["gemini"]
-    # Gemini CLI shares the "agents" skill file; its skill_id must resolve, not be n/a.
-    assert gemini.skill_id is not None
-    assert skill.get_skill_destination(gemini.skill_id, "user") is not None
+def test_gemini_cli_removed_from_mcp_and_skill_targets():
+    target_ids = {t.id for t in setup_wizard.scan_mcp_targets()}
+    assert "gemini" not in target_ids
+    assert "gemini" not in setup.CLIENT_REGISTRY
+    assert "gemini-cli" not in skill.TOOL_CONFIGS
+    assert setup.CLIENT_ALIASES["gemini"] == "gemini-app"
 
 
 def test_skill_rows_always_offer_upload_row_unticked():
@@ -870,17 +880,32 @@ def test_ask_checkbox_with_back_enter_selects_highlighted_and_space_multiselects
         assert ask_checkbox_with_back(q) is None
 
 
-def test_flow_add_all_already_connected_skips_checkbox_without_crashing(monkeypatch, capsys):
+def test_flow_add_all_already_connected_still_offers_gemini_app_without_crashing(
+    monkeypatch, capsys
+):
     targets = [
         setup_wizard.SetupTarget("codex", "Codex", True, True, Path("/tmp/config.toml"), "agents")
     ]
     monkeypatch.setattr(setup_wizard, "scan_mcp_targets", lambda: targets)
+    captured_choices = []
+
+    def fake_checkbox(prompt, *, choices, **kwargs):
+        captured_choices.extend(choices)
+        return SimpleNamespace(ask=lambda: [])
+
+    monkeypatch.setattr(setup_wizard.questionary, "checkbox", fake_checkbox)
     offers = []
     monkeypatch.setattr(
         setup_wizard, "_flow_skill_offer", lambda sel, **kw: offers.append(sel) or True
     )
     assert setup_wizard._flow_add() == 0
     assert offers == [[]]
+    enabled = [
+        getattr(c, "value", None)
+        for c in captured_choices
+        if hasattr(c, "value") and not getattr(c, "disabled", None)
+    ]
+    assert enabled == [setup_wizard.GEMINI_APP_ROW_VALUE]
     assert "already connected" in capsys.readouterr().out.lower()
 
 
@@ -940,3 +965,192 @@ def test_skill_offer_empty_selection_prints_note(monkeypatch, capsys):
     assert setup_wizard._flow_skill_offer([], ask_first=False) is True
     out = capsys.readouterr().out
     assert "No tools selected" in out
+
+
+def test_with_gemini_app_row_placed_above_already_connected():
+    rows = setup_wizard.with_gemini_app_row(
+        [
+            setup_wizard.PickerRow("Not connected yet", "Cursor", "cursor"),
+            setup_wizard.PickerRow(
+                "Already connected", "Claude Code", "claude-code", disabled="already connected"
+            ),
+        ]
+    )
+    assert [r.value for r in rows] == ["cursor", "gemini-app", "claude-code"]
+    gemini_row = rows[1]
+    assert gemini_row.group == "Manual setup"
+    assert gemini_row.label == "Gemini desktop app"
+    assert gemini_row.checked is False
+    assert gemini_row.disabled is None
+
+
+def test_flow_add_gemini_app_prints_guided_steps_copies_path_and_offers_skill(monkeypatch, capsys):
+    monkeypatch.setattr(setup_wizard, "scan_mcp_targets", lambda: [])
+    monkeypatch.setattr(
+        setup, "_find_mcp_server_path", lambda: "/Users/me/.local/bin/notebooklm-mcp"
+    )
+    copied = []
+    monkeypatch.setattr(setup_wizard, "copy_to_clipboard", lambda text: copied.append(text) or True)
+    monkeypatch.setattr(
+        setup_wizard.questionary,
+        "checkbox",
+        lambda *a, **kw: SimpleNamespace(ask=lambda: [setup_wizard.GEMINI_APP_ROW_VALUE]),
+    )
+    skill_calls = []
+    monkeypatch.setattr(
+        setup_wizard,
+        "_flow_skill_offer",
+        lambda selected, **kwargs: skill_calls.append((selected, kwargs)) or True,
+    )
+
+    assert setup_wizard._flow_add() == 0
+    out = capsys.readouterr().out
+    assert "Gemini desktop app (Local MCP)" in out
+    assert 'Customize > Connectors > click "+ Custom"' in out
+    assert "Local MCP" in out
+    assert "GeminiNotebookMCP" in out
+    assert "/Users/me/.local/bin/notebooklm-mcp" in out
+    assert 'Permissions:  [x] Check "Allow full file access"' in out
+    assert "Customize > Skills > Add" in out
+    assert "Command path copied to clipboard" in out
+    assert copied == ["/Users/me/.local/bin/notebooklm-mcp"]
+    assert skill_calls == [
+        (["gemini-app"], {"post_connect": False, "connected_ok": False, "guided_only": True})
+    ]
+
+
+def test_skill_offer_guided_only_builds_zip_immediately_without_scope_prompt(monkeypatch, tmp_path):
+    zip_path = tmp_path / "nlm-skill-v0.21.3.zip"
+    prompts = []
+    monkeypatch.setattr(
+        setup_wizard.questionary,
+        "confirm",
+        lambda prompt, **kw: prompts.append(prompt) or SimpleNamespace(ask=lambda: True),
+    )
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("guided_only should not ask scope or show multi-tool picker")
+
+    monkeypatch.setattr(setup_wizard.questionary, "select", fail_if_called)
+    monkeypatch.setattr(setup_wizard.questionary, "checkbox", fail_if_called)
+    monkeypatch.setattr(
+        setup_wizard,
+        "_make_upload_zip",
+        lambda: setup_wizard.SetupResult(
+            setup_wizard.UPLOAD_ROW_VALUE, "created", zip_path, (), f"Saved to {zip_path}"
+        ),
+    )
+    shown = []
+    monkeypatch.setattr(setup_wizard, "_show_upload_steps", lambda p: shown.append(p))
+
+    assert (
+        setup_wizard._flow_skill_offer(
+            [setup_wizard.GEMINI_APP_ROW_VALUE],
+            post_connect=False,
+            connected_ok=False,
+            guided_only=True,
+        )
+        is True
+    )
+    assert "highly recommended" in prompts[0].lower()
+    assert shown == [zip_path]
+
+
+def test_skill_offer_preselects_upload_zip_when_gemini_app_paired_with_auto_tool(monkeypatch):
+    monkeypatch.setattr(skill, "get_skill_destination", lambda tool, level: None)
+    monkeypatch.setattr(
+        setup_wizard.questionary,
+        "confirm",
+        lambda prompt, **kw: SimpleNamespace(ask=lambda: True),
+    )
+    monkeypatch.setattr(
+        setup_wizard.questionary,
+        "select",
+        lambda *a, **kw: SimpleNamespace(ask=lambda: "All my projects      (recommended)"),
+    )
+    choices_seen = []
+
+    def capture_checkbox(*args, **kwargs):
+        choices_seen.extend(kwargs["choices"])
+        return SimpleNamespace(ask=lambda: [])
+
+    monkeypatch.setattr(setup_wizard.questionary, "checkbox", capture_checkbox)
+
+    assert (
+        setup_wizard._flow_skill_offer(
+            ["cursor", setup_wizard.GEMINI_APP_ROW_VALUE],
+            post_connect=True,
+            connected_ok=True,
+            guided_only=False,
+        )
+        is True
+    )
+    upload_choice = next(
+        c for c in choices_seen if getattr(c, "value", None) == setup_wizard.UPLOAD_ROW_VALUE
+    )
+    assert upload_choice.checked is True
+
+
+@pytest.mark.parametrize(
+    ("client_arg", "binary_path"),
+    [
+        ("gemini-app", "/Users/me/.local/bin/notebooklm-mcp"),
+        ("gemini-desktop", r"C:\Users\me\.local\bin\notebooklm-mcp.exe"),
+    ],
+)
+def test_setup_add_gemini_app_cli_and_windows_path(monkeypatch, client_arg, binary_path):
+    monkeypatch.setattr(setup, "_find_mcp_server_path", lambda: binary_path)
+    copied = []
+    monkeypatch.setattr(setup_wizard, "copy_to_clipboard", lambda text: copied.append(text) or True)
+    runner = CliRunner()
+    result = runner.invoke(main.app, ["setup", "add", client_arg])
+    assert result.exit_code == 0
+    assert 'Customize > Connectors > click "+ Custom"' in result.output
+    assert binary_path in result.output
+    assert "Allow full file access" in result.output
+    assert "Customize > Skills > Add" in result.output
+    assert copied == [binary_path]
+
+
+def test_setup_remove_gemini_app_prints_manual_note():
+    runner = CliRunner()
+    result = runner.invoke(main.app, ["setup", "remove", "gemini-app"])
+    assert result.exit_code == 0
+    assert "Customize > Connectors" in result.output
+
+
+def test_flow_add_gemini_app_with_auto_tool_runs_both(monkeypatch, capsys):
+    target_cursor = setup_wizard.SetupTarget(
+        "cursor", "Cursor", True, False, Path("/tmp/cursor.json"), "cursor"
+    )
+    monkeypatch.setattr(setup_wizard, "scan_mcp_targets", lambda: [target_cursor])
+    monkeypatch.setattr(
+        setup, "_find_mcp_server_path", lambda: "/Users/me/.local/bin/notebooklm-mcp"
+    )
+    monkeypatch.setattr(setup_wizard, "copy_to_clipboard", lambda text: True)
+    monkeypatch.setattr(
+        setup_wizard.questionary,
+        "checkbox",
+        lambda *a, **kw: SimpleNamespace(ask=lambda: ["cursor", setup_wizard.GEMINI_APP_ROW_VALUE]),
+    )
+    ran = []
+    monkeypatch.setattr(
+        setup_wizard,
+        "run_add",
+        lambda ids: (
+            ran.extend(ids)
+            or [
+                setup_wizard.SetupResult(
+                    "cursor", "configured", Path("/tmp/cursor.json"), (), "Configured"
+                )
+            ]
+        ),
+    )
+    monkeypatch.setattr(setup_wizard, "_flow_skill_offer", lambda selected, **kwargs: True)
+
+    assert setup_wizard._flow_add() == 0
+    assert ran == ["cursor"]
+    out = capsys.readouterr().out
+    assert "Cursor" in out or "cursor" in out
+    assert "Gemini desktop app" in out
+    assert "GeminiNotebookMCP" in out

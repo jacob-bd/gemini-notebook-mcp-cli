@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.3] - 2026-12-24
+
+### Added
+
+- **Gemini desktop app guided Local MCP setup:** Added **Gemini desktop app** under **Manual setup** in `nlm setup` → **Add the MCP** (and directly via `nlm setup add gemini-app`, `gemini-desktop`, or `gemini`). Prints step-by-step instructions (`Customize > Connectors > click "+ Custom"` → `Local MCP`), supports any connector name (`GeminiNotebookMCP` suggested), resolves and copies the full Mac or Windows `notebooklm-mcp` path to the clipboard, highlights **Allow full file access**, and generates the universal Gemini skill zip (`Customize > Skills > Add`) directly on confirmation without extra prompts.
+- **Wizard UX improvements:** Moved **Already connected** tools to the bottom of the connect picker in green text so actionable tools and **Manual setup** appear first.
+- **README demos:** Added the Comic Overviews video as the first entry in the demo section.
+
+### Removed
+
+- **Gemini CLI support:** Removed Gemini CLI from `nlm setup`, `nlm skill`, `nlm doctor`, and documentation to avoid confusion with the Gemini desktop app and drop maintenance for the retired CLI.
+
+### Fixed
+
+- **CDP login streamed metadata extraction (#456, #457):** `extract_cookies_from_page()` now waits briefly (up to a 10-second grace period or `document.readyState == "complete"`) for streamed account email (`oPEP7c`) and build label (`cfb2h`) chunks to arrive after the CSRF token and valid cookies, re-validates on page completion, bounds the CDP readiness check timeout, and preserves the valid authenticated snapshot on timeout or disconnect. Thanks to [@Nihiliaan](https://github.com/Nihiliaan) for reporting, implementing, and live-verifying the fix.
+
 ## [0.21.2] - 2026-12-21
 
 ### Security

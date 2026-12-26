@@ -131,7 +131,16 @@ def load_rpc_overrides() -> dict[str, str]:
     if not isinstance(data, dict):
         logger.warning("Ignoring NOTEBOOKLM_RPC_OVERRIDES: expected a JSON object")
         return {}
-    return {str(k): str(v) for k, v in data.items()}
+    overrides: dict[str, str] = {}
+    for key, value in data.items():
+        if not isinstance(key, str) or not key.strip():
+            logger.warning("Ignoring non-string or empty RPC override key: %r", key)
+            continue
+        if not isinstance(value, str) or not value.strip():
+            logger.warning("Ignoring invalid RPC override value for %s: %r", key, value)
+            continue
+        overrides[key.strip()] = value.strip()
+    return overrides
 
 
 def _extract_user_message(detail_data: Any, _depth: int = 0) -> str:

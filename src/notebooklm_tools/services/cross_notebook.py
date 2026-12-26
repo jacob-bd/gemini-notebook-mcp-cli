@@ -103,7 +103,7 @@ def _resolve_notebook_ids(
         return [(nb["id"], nb["title"]) for nb in result["notebooks"]]
 
     if tags:
-        tag_query = " ".join(tags)
+        tag_query = ",".join(tags)
         select_result = smart_select_service.smart_select(tag_query)
         if not select_result["matched_notebooks"]:
             raise ValidationError(

@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from notebooklm_tools.services import smart_select
 from notebooklm_tools.services.cross_notebook import (
     _query_single_notebook,
     _resolve_notebook_ids,
@@ -107,6 +108,13 @@ class TestResolveNotebookIds:
         result = _resolve_notebook_ids(mock_client, tags=["ai"])
         assert len(result) == 1
         assert result[0] == ("nb-001", "AI Research")
+
+    def test_resolve_by_multi_word_tag(self, mock_client, tmp_path, monkeypatch):
+        monkeypatch.setattr(smart_select, "_get_tags_path", lambda: tmp_path / "tags.json")
+        smart_select.tag_add("nb-001", ["machine learning"], "ML")
+        smart_select.tag_add("nb-002", ["cooking"], "Recipes")
+        result = _resolve_notebook_ids(mock_client, tags=["finance", "machine learning"])
+        assert result == [("nb-001", "ML")]
 
     def test_no_selection_raises(self, mock_client):
         with pytest.raises(ValidationError):

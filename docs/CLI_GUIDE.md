@@ -278,13 +278,15 @@ nlm share invite <notebook> email --role editor --artifact-id <artifact-id>
 
 ### Batch Operations
 
+For both `batch` and `cross`, `--tags "machine learning,ai"` matches either full tag, ignoring case. `nlm tag select` also looks for individual words. Interactive deletion lists the exact targets before confirmation and stops if the selection changes. Use `--confirm` only for a previously approved selection.
+
 ```bash
 nlm batch query "What are the key takeaways?" --notebooks "id1,id2"
 nlm batch query "Summarize" --tags "ai,research"          # Query by tag
 nlm batch query "Summarize" --all                         # Query ALL notebooks
 nlm batch add-source "https://..." --notebooks "id1,id2"
 nlm batch create "Project A, Project B, Project C"        # Create multiple
-nlm batch delete --notebooks "id1,id2" --confirm          # Delete multiple
+nlm batch delete --notebooks "id1,id2"          # Preview, then confirm
 nlm batch studio audio --tags "research"                  # Generate across notebooks
 ```
 

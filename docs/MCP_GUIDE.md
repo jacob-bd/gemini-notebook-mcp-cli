@@ -338,10 +338,13 @@ A switch applies to the whole MCP server process. Apps that share one server acr
 
 **`batch` actions:**
 ```python
+# Batch and cross-notebook queries match any whole tag, ignoring case.
 batch(action="query", query="What are the key findings?", notebook_names="AI Research, Dev Tools")
 batch(action="add_source", source_url="https://...", tags="ai,research")
 batch(action="create", titles="Project A, Project B, Project C")
-batch(action="delete", notebook_names="Old Project", confirm=True)
+preview = batch(action="delete", tags="machine learning")
+# Show preview["notebooks"] and wait for explicit approval before running the next call.
+batch(action="delete", tags="machine learning", confirm=True, approved_ids=preview["approved_ids"])
 batch(action="studio", artifact_type="audio", tags="research", confirm=True)
 ```
 

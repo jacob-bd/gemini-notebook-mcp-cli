@@ -201,7 +201,7 @@ def tag_list() -> TagListResult:
     }
 
 
-def smart_select(query: str) -> SmartSelectResult:
+def smart_select(query: str, *, exact_tags: bool = False) -> SmartSelectResult:
     """Select notebooks relevant to a query based on tags.
 
     Uses simple keyword matching: matches the words of the query and its
@@ -210,6 +210,7 @@ def smart_select(query: str) -> SmartSelectResult:
 
     Args:
         query: Natural language query or comma-separated tags
+        exact_tags: Match only complete comma-separated tags for explicit selections.
 
     Returns:
         SmartSelectResult with matched notebooks sorted by relevance
@@ -231,9 +232,10 @@ def smart_select(query: str) -> SmartSelectResult:
             "count": 0,
         }
 
-    # Tags may contain spaces, so match each comma-separated part as a whole too.
+    # Only discovery searches may expand a tag into individual words. Batch
+    # operations (including deletion) must stay within the explicit tag set.
     parts = {part.strip().lower() for part in query.split(",") if part.strip()}
-    query_terms = parts | {word for part in parts for word in part.split()}
+    query_terms = parts if exact_tags else parts | {word for part in parts for word in part.split()}
 
     scored: list[tuple[int, TagEntry]] = []
     for entry in all_tags.values():

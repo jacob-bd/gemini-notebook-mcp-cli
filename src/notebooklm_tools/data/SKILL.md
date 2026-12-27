@@ -1113,10 +1113,13 @@ Perform the same action across multiple notebooks at once.
 Use `batch` with `action` parameter. Select notebooks by `notebook_names`, `tags`, or `all=True`.
 
 ```python
+# Batch and cross-notebook queries match any whole tag, ignoring case.
 batch(action="query", query="What are the key findings?", notebook_names="AI Research, Dev Tools")
 batch(action="add_source", source_url="https://example.com", tags="ai,research")
 batch(action="create", titles="Project A, Project B, Project C")
-batch(action="delete", notebook_names="Old Project", confirm=True)
+preview = batch(action="delete", tags="machine learning")
+# Show preview["notebooks"] and wait for explicit approval before running the next call.
+batch(action="delete", tags="machine learning", confirm=True, approved_ids=preview["approved_ids"])
 batch(action="studio", artifact_type="audio", tags="research", confirm=True)
 ```
 
@@ -1128,7 +1131,7 @@ nlm batch query "Summarize" --tags "ai,research"      # Query by tag
 nlm batch query "Summarize" --all                      # Query ALL notebooks
 nlm batch add-source "https://example.com/page" --notebooks "id1,id2"
 nlm batch create "Project A, Project B, Project C"     # Create multiple
-nlm batch delete --notebooks "id1,id2" --confirm       # Delete multiple
+nlm batch delete --notebooks "id1,id2"       # Preview, then confirm
 nlm batch studio audio --tags "research"                   # Generate across notebooks
 ```
 

@@ -194,12 +194,28 @@ def batch_create(
     return _run_batch("batch_create", targets, create_fn, max_concurrent=3)
 
 
+def preview_batch_delete(
+    client: NotebookLMClient,
+    notebook_names: list[str] | None = None,
+    tags: list[str] | None = None,
+) -> list[tuple[str, str]]:
+    """Resolve the IDs and titles to show before approving a deletion."""
+    if notebook_names and tags:
+        raise ValidationError(
+            "Ambiguous batch deletion.",
+            user_message="Select notebooks by name or by tag, not both.",
+        )
+    return _resolve_targets(client, notebook_names, tags, all_notebooks=False)
+
+
 def batch_delete(
     client: NotebookLMClient,
     notebook_names: list[str] | None = None,
     tags: list[str] | None = None,
     confirm: bool = False,
     max_concurrent: int = 3,
+    *,
+    approved_ids: list[str] | None = None,
 ) -> BatchResult:
     """Delete multiple notebooks.
 
@@ -208,6 +224,7 @@ def batch_delete(
         notebook_names: Notebooks to delete
         tags: Select by tags
         confirm: Must be True (safety check)
+        approved_ids: When supplied, reject any change since the preview.
         max_concurrent: Max parallel ops
     """
     if not confirm:
@@ -216,7 +233,12 @@ def batch_delete(
             user_message="Batch delete is IRREVERSIBLE. Set confirm=True after user approval.",
         )
 
-    targets = _resolve_targets(client, notebook_names, tags, all_notebooks=False)
+    targets = preview_batch_delete(client, notebook_names, tags)
+    if approved_ids is not None and set(approved_ids) != {nb_id for nb_id, _ in targets}:
+        raise ValidationError(
+            "Batch deletion targets changed.",
+            user_message="The notebook selection changed. Review the new list before deleting.",
+        )
     if not targets:
         return {"operation": "batch_delete", "items": [], "total": 0, "succeeded": 0, "failed": 0}
 

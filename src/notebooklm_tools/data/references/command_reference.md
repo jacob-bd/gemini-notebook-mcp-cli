@@ -1279,7 +1279,7 @@ nlm cross query "Everything" --all
 nlm batch query "Summarize" --notebooks "id1,id2"
 nlm batch add-source "https://example.com" --notebooks "id1,id2"
 nlm batch create "Project A, Project B"
-nlm batch delete --notebooks "id1,id2" --confirm
+nlm batch delete --notebooks "id1,id2"
 nlm batch studio audio --tags "research"
 ```
 

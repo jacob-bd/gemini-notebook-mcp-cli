@@ -16,11 +16,8 @@ def cookie_file(tmp_path):
 
 
 @pytest.fixture
-def auth_manager(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        "notebooklm_tools.utils.config.get_profile_dir",
-        lambda name: tmp_path / "profiles" / name,
-    )
+def auth_manager(fake_credential_store):
+    # The shared storage fixture already isolates all profile paths per test.
     return AuthManager("manual-test")
 
 

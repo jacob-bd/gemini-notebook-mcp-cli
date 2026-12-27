@@ -41,3 +41,27 @@ def test_apply_rpc_overrides_unknown_attr_ignored(monkeypatch):
     with patch.object(BaseClient, "_refresh_auth_tokens"):
         client = BaseClient(cookies={"x": "y"}, csrf_token="t")
     assert not hasattr(client, "RPC_DOES_NOT_EXIST")
+
+
+def test_override_logs_explain_invalid_entries_without_echoing_input(monkeypatch, caplog):
+    monkeypatch.setenv(
+        "NOTEBOOKLM_RPC_OVERRIDES",
+        json.dumps(
+            {
+                "  ": "private-blank",
+                "RPC_GET_NOTEBOOK": {"unexpected": "private-value"},
+                "RPC_LIST_SOURCES": ["private-array"],
+                "RPC_private-unknown": "ignored",
+                " RPC_LIST_NOTEBOOKS ": " private-new-id ",
+            }
+        ),
+    )
+    with (
+        caplog.at_level("INFO", logger="notebooklm_mcp.api"),
+        patch.object(BaseClient, "_refresh_auth_tokens"),
+    ):
+        client = BaseClient(cookies={}, csrf_token="test")
+    assert client.RPC_LIST_NOTEBOOKS == "private-new-id"
+    assert "private-" not in caplog.text
+    assert "RPC_LIST_NOTEBOOKS" in caplog.text
+    assert "Ignoring" in caplog.text

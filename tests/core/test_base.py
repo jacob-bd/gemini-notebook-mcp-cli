@@ -132,6 +132,17 @@ def test_parse_response():
         assert result[0][0][1] == "testRpc"
 
 
+def test_load_rpc_overrides_filters_non_string_and_blank_entries(monkeypatch):
+    """Non-string or blank NOTEBOOKLM_RPC_OVERRIDES values should be skipped."""
+    from notebooklm_tools.core.base import load_rpc_overrides
+
+    monkeypatch.setenv(
+        "NOTEBOOKLM_RPC_OVERRIDES",
+        '{"RPC_LIST_NOTEBOOKS": null, "RPC_GET_NOTEBOOK": 123, "RPC_RENAME_NOTEBOOK": "  ", "RPC_DELETE_NOTEBOOK": " valid_id "}',
+    )
+    assert load_rpc_overrides() == {"RPC_DELETE_NOTEBOOK": "valid_id"}
+
+
 def test_extract_rpc_result():
     """Test extracting RPC result from parsed response."""
     from notebooklm_tools.core.base import BaseClient

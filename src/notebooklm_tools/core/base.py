@@ -125,13 +125,27 @@ def load_rpc_overrides() -> dict[str, str]:
         return {}
     try:
         data = json.loads(raw)
-    except json.JSONDecodeError as e:
-        logger.warning("Ignoring malformed NOTEBOOKLM_RPC_OVERRIDES: %s", e)
+    except (ValueError, RecursionError):
+        logger.warning("Ignoring malformed NOTEBOOKLM_RPC_OVERRIDES: expected a JSON object")
         return {}
     if not isinstance(data, dict):
         logger.warning("Ignoring NOTEBOOKLM_RPC_OVERRIDES: expected a JSON object")
         return {}
-    return {str(k): str(v) for k, v in data.items()}
+    overrides: dict[str, str] = {}
+    # JSON object keys are strings. Identify bad entries by position so a
+    # misplaced configuration value never ends up in diagnostics.
+    for position, (key, value) in enumerate(data.items(), start=1):
+        key = key.strip()
+        if not key:
+            logger.warning("Ignoring RPC override at position %d: empty key", position)
+            continue
+        if not isinstance(value, str) or not value.strip():
+            logger.warning(
+                "Ignoring RPC override at position %d: expected a non-empty string", position
+            )
+            continue
+        overrides[key] = value.strip()
+    return overrides
 
 
 def _extract_user_message(detail_data: Any, _depth: int = 0) -> str:
@@ -602,13 +616,12 @@ class BaseClient:
         """
         for name, new_id in load_rpc_overrides().items():
             if not name.startswith("RPC_") or not hasattr(type(self), name):
-                logger.warning("Ignoring unknown RPC override: %s", name)
+                logger.warning("Ignoring unknown RPC override: expected a known RPC_* name")
                 continue
-            old_id = getattr(type(self), name)
             setattr(self, name, new_id)
             # INFO, not WARNING: an applied override is an intentional, benign
             # event and should not pollute the warning stream.
-            logger.info("RPC override applied: %s %s -> %s", name, old_id, new_id)
+            logger.info("RPC override applied: %s", name)
 
     # =========================================================================
     # Cookie Handling

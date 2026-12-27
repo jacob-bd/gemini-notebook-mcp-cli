@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from rich.markup import escape
 from rich.table import Table
+from rich.text import Text
 
 if TYPE_CHECKING:
     from rich.console import Console
@@ -147,9 +148,9 @@ class TableFormatter(Formatter):
             else:
                 updated_str = "-"
 
-            row = [
+            row: list[str | Text] = [
                 str(nb.id),  # Full ID for copy/paste
-                nb.title,
+                Text(nb.title or ""),
                 str(src_count),
                 updated_str,
             ]
@@ -205,12 +206,12 @@ class TableFormatter(Formatter):
 
             row = [
                 src_id,
-                src_title,
+                Text(src_title or ""),
                 src_type,
                 str(status) if status is not None else "-",
             ]
             if full:
-                row.extend([src_url or "-", "⚠️" if is_stale else ""])
+                row.extend([Text(src_url or "-"), "⚠️" if is_stale else ""])
             table.add_row(*row)
 
         self.console.print(table)
@@ -328,6 +329,11 @@ class TableFormatter(Formatter):
                         soft_wrap=True,
                     )
 
+    def _literal(self, value: Any) -> Text:
+        """Render a value as received: no markup tags, no emoji codes."""
+        # escape() is not enough: ":x:" would still become an emoji and "\[" would become "[".
+        return self.console.render_str(str(value), markup=False, emoji=False)
+
     def format_item(self, item: Any, title: str = "") -> None:
         if title:
             self.console.print(f"[bold]{title}[/bold]")
@@ -348,12 +354,14 @@ class TableFormatter(Formatter):
                 for src in value:
                     if isinstance(src, dict):
                         self.console.print(
-                            f"    • {src.get('title', 'Untitled')} [dim]({src.get('id', '')})[/dim]"
+                            "    •",
+                            self._literal(src.get("title", "Untitled")),
+                            f"[dim]({src.get('id', '')})[/dim]",
                         )
                     else:
-                        self.console.print(f"    • {src}")
+                        self.console.print("    •", self._literal(src))
             else:
-                self.console.print(f"  [cyan]{key}:[/cyan] {value}")
+                self.console.print(f"  [cyan]{key}:[/cyan]", self._literal(value))
 
 
 class JsonFormatter(Formatter):

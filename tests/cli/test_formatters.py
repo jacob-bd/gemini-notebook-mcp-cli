@@ -2,6 +2,8 @@ import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from notebooklm_tools.cli.formatters import (
     JsonFormatter,
     OutputFormat,
@@ -342,3 +344,34 @@ def test_table_formatter_escapes_markup_and_handles_none_fields():
     assert "Use [/] literal brackets" in output
     assert "site-2" in output
     assert "Language: he" in output
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["add [tool.ruff]", "[docs](https://x.io)", "ends with [/INST]", "root:x:0:0", r"\[ x^2 \]"],
+)
+def test_table_formatter_prints_text_literally(text):
+    """Answers, source text and titles are data, not Rich markup or emoji codes."""
+    from rich.console import Console
+
+    from notebooklm_tools.cli.formatters import TableFormatter
+
+    formatter = TableFormatter(Console(record=True, width=200))
+    formatter.format_item(
+        {"answer": text, "sources": [{"id": "src-1", "title": text}, text]}, title="Query Response"
+    )
+
+    assert formatter.console.export_text().splitlines() == [
+        "Query Response",
+        f"  answer: {text}",
+        "  sources:",
+        f"    • {text} (src-1)",
+        f"    • {text}",
+    ]
+
+    formatter.format_notebooks([SimpleNamespace(id="nb-1", title=text)])
+    formatter.format_sources(
+        [{"id": "src-1", "title": text, "url": text}, {"id": "src-2", "title": None}], full=True
+    )
+
+    assert formatter.console.export_text().count(text) == 3

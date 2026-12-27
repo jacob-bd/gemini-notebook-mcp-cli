@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 
 import typer
-from rich.markup import escape
 from rich.progress import Progress, SpinnerColumn, TextColumn
+from rich.text import Text
 
 from notebooklm_tools.cli.formatters import detect_output_format, get_formatter, print_json
 from notebooklm_tools.cli.utils import get_client, handle_error, make_console
@@ -135,10 +135,10 @@ def _run_create(
         elif artifact_type == "mind_map":
             console.print("[green]✓[/green] Mind map created")
             console.print(f"  ID: {result.get('artifact_id', 'unknown')}")
-            console.print(f"  Title: {result.get('title', 'Mind Map')}")
+            console.print(Text(f"  Title: {result.get('title', 'Mind Map')}"))
         else:
             if result.get("status") == "completed" and result.get("message"):
-                console.print(f"[green]✓[/green] {result['message']}")
+                console.print("[green]✓[/green]", Text(result["message"]))
             else:
                 console.print(f"[green]✓[/green] {label.title()} generation started")
             console.print(f"  Artifact ID: {result.get('artifact_id', 'unknown')}")
@@ -258,7 +258,7 @@ def studio_rename(
     try:
         with get_client(profile) as client:
             result = studio_service.rename_artifact(client, artifact_id, new_title)
-        console.print(f"[green]✓[/green] Renamed artifact to: {result['new_title']}")
+        console.print("[green]✓[/green] Renamed artifact to:", Text(result["new_title"] or ""))
     except (ValidationError, ServiceError) as e:
         handle_error(e)
     except NLMError as e:
@@ -454,12 +454,13 @@ def list_audio_shows(
                         print_json({"shows": result, "preview": prev_result})
                     else:
                         console.print(
-                            f"[green]✓[/green] Generated preview for [bold]{escape(chosen.get('title') or f'Show #{preview}')}[/bold]"
+                            "[green]✓[/green] Generated preview for",
+                            Text(chosen.get("title") or f"Show #{preview}", style="bold"),
                         )
                         if prev_result.get("duration_seconds") is not None:
                             console.print(f"  Duration: {prev_result['duration_seconds']}s")
                         if prev_result.get("output_path"):
-                            console.print(f"  Saved to: {escape(str(prev_result['output_path']))}")
+                            console.print(Text(f"  Saved to: {prev_result['output_path']}"))
                     return
 
             if create is not None:
@@ -488,7 +489,8 @@ def list_audio_shows(
                     print_json({"selected_show": chosen, "created": created})
                 else:
                     console.print(
-                        f"[green]✓[/green] Immersive audio generation started for [bold]{escape(chosen.get('title') or f'Show #{create}')}[/bold]"
+                        "[green]✓[/green] Immersive audio generation started for",
+                        Text(chosen.get("title") or f"Show #{create}", style="bold"),
                     )
                     console.print(f"  Artifact ID: {created['artifact_id']}")
                     console.print(
@@ -511,18 +513,16 @@ def list_audio_shows(
             f"[dim](durations: {', '.join(str(d) for d in result['durations'])} min)[/dim]\n"
         )
         for idx, show in enumerate(shows, start=1):
-            arch = (
-                f" [dim][{escape(show['archetype_id'])}][/dim]" if show.get("archetype_id") else ""
-            )
-            console.print(
-                f"[bold cyan]{idx}. {escape(show.get('title') or 'Untitled')}[/bold cyan]{arch}"
-            )
+            heading = Text.assemble((f"{idx}. {show.get('title') or 'Untitled'}", "bold cyan"))
+            if show.get("archetype_id"):
+                heading.append(f" [{show['archetype_id']}]", style="dim")
+            console.print(heading)
             if show.get("premise"):
-                console.print(f"   {escape(show['premise'])}")
+                console.print(Text(f"   {show['premise']}"))
             if show.get("speaker_summary"):
-                console.print(f"   [dim]Voices: {escape(show['speaker_summary'])}[/dim]")
+                console.print(Text(f"   Voices: {show['speaker_summary']}", style="dim"))
             if show.get("sound_summary"):
-                console.print(f"   [dim]Sound:  {escape(show['sound_summary'])}[/dim]")
+                console.print(Text(f"   Sound:  {show['sound_summary']}", style="dim"))
             console.print()
         console.print(
             f"[dim]Tip: pass --json to save a show spec, or use 'nlm audio create {notebook_id} --format immersive --minutes 10 --focus \"...\" --confirm' for a custom show.[/dim]"
@@ -598,10 +598,10 @@ def preview_audio_show(
                 f"  Duration: {result['duration_seconds']}s ({result['size_bytes']:,} bytes)"
             )
         if result.get("output_path"):
-            console.print(f"  Saved to: {escape(str(result['output_path']))}")
+            console.print(Text(f"  Saved to: {result['output_path']}"))
         spec = result.get("show_spec") or {}
         if spec.get("sound_direction"):
-            console.print(f"  Sound:    {escape(str(spec['sound_direction']))}")
+            console.print(Text(f"  Sound:    {spec['sound_direction']}"))
         if spec.get("speaker_descriptions"):
             console.print(
                 f"  Speakers: {len(spec['speaker_descriptions'])} voice spec(s) returned (use --json to pass into --show-json)"
@@ -765,19 +765,18 @@ def list_elements(
 
         for element in elements:
             title = (element.get("title") or "").strip() or "(untitled)"
-            # Escape brackets so rich treats them as literal text, not markup.
             console.print(
-                f"[bold]{element.get('type', 'unknown')}[/bold] "
-                f"\\[{element.get('element_status', 'unknown')}] {title}"
+                Text(element.get("type") or "unknown", style="bold"),
+                Text(f"[{element.get('element_status', 'unknown')}] {title}"),
             )
             console.print(f"  ID: {element.get('element_id', 'unknown')}")
             if element.get("description"):
-                console.print(f"  [dim]{escape(element['description'])}[/dim]")
+                console.print(Text(f"  {element['description']}", style="dim"))
 
         if listing.get("timed_out"):
             console.print("[yellow]Timed out; statuses above are current, not final.[/yellow]")
         if content and listing.get("review_label"):
-            console.print(f"[dim]{listing['review_label']}[/dim]")
+            console.print(Text(listing["review_label"], style="dim"))
     except (ValidationError, ServiceError) as e:
         if json_output:
             handle_error(e, json_output=True)
@@ -858,7 +857,7 @@ def create_element(
         console.print(f"[green]✓[/green] {result.get('message', 'Element generation started')}")
         console.print(f"  Outcome: {result.get('outcome', 'unknown')}")
         console.print(f"  Element ID: {result.get('element_id', 'unknown')}")
-        console.print(f"  Title: {result.get('title') or '(untitled)'}")
+        console.print(Text(f"  Title: {result.get('title') or '(untitled)'}"))
         console.print(f"\n[dim]Run 'nlm studio status {resolved}' to check progress.[/dim]")
     except (ValidationError, ServiceError) as e:
         if json_output:
@@ -902,8 +901,10 @@ def create_elements_batch(
                     client, resolved, artifact_id, items, language or None
                 )
                 for el in prepared.elements:
-                    console.print(f"[bold]{el.type}[/bold] {el.title} {el.settings_named or ''}")
-                    console.print(f"  [dim]{escape(el.prompt[:200])}[/dim]")
+                    console.print(
+                        Text(el.type, style="bold"), Text(f"{el.title} {el.settings_named or ''}")
+                    )
+                    console.print(Text(f"  {el.prompt[:200]}", style="dim"))
                 typer.confirm(
                     f"Start {len(prepared.elements)} generation(s) in report {artifact_id}?",
                     abort=True,
@@ -918,10 +919,10 @@ def create_elements_batch(
             colour = {"started": "green", "failed": "red", "unknown": "yellow"}.get(
                 r["outcome"], "dim"
             )
-            console.print(
-                f"[{colour}]{r['outcome']}[/{colour}] {r['title'] or r['element_id']}"
-                + (f" — {escape(r['error'])}" if r.get("error") else "")
-            )
+            details = Text(r["title"] or r["element_id"])
+            if r.get("error"):
+                details.append(f" — {r['error']}")
+            console.print(Text(r["outcome"], style=colour), details)
         if batch["stopped_reason"]:
             console.print(f"[yellow]Stopped early: {batch['stopped_reason']}[/yellow]")
     except (ValidationError, ServiceError) as e:

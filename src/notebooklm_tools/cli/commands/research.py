@@ -2,6 +2,7 @@
 
 import typer
 from rich.progress import Progress, SpinnerColumn, TextColumn
+from rich.text import Text
 
 from notebooklm_tools.cli.utils import get_client, handle_error, make_console
 from notebooklm_tools.services import ServiceError, ValidationError
@@ -79,7 +80,7 @@ def start_research(
 
                 nb_result = notebook_service.create_notebook(client, title=title)
                 notebook_id = nb_result["notebook_id"]
-                console.print(f"[green]✓[/green] Created new notebook: {title}")
+                console.print("[green]✓[/green] Created new notebook:", Text(title))
 
             # Check for existing research before starting new one (CLI-only UX)
             if not force:
@@ -124,7 +125,7 @@ def start_research(
             )
 
         console.print("[green]✓[/green] Research started")
-        console.print(f"  Query: {query}")
+        console.print(Text(f"  Query: {query}"))
         console.print(f"  Source: {source}")
         console.print(f"  Mode: {mode}")
         console.print(f"  Notebook ID: {notebook_id}")
@@ -291,7 +292,7 @@ def _display_research_status(result: dict, compact: bool) -> None:
 
     if report and not compact:
         console.print("\n[bold]Report:[/bold]")
-        console.print(report)
+        console.print(Text(report))
 
     if sources and not compact:
         console.print("\n[bold]Discovered Sources:[/bold]")
@@ -302,9 +303,9 @@ def _display_research_status(result: dict, compact: bool) -> None:
             else:
                 title = getattr(src, "title", "Untitled")
                 url = getattr(src, "url", "")
-            console.print(f"  [{i}] {title}")
+            console.print(Text(f"  [{i}] {title}"))
             if url:
-                console.print(f"      [dim]{url}[/dim]")
+                console.print(Text(f"      {url}", style="dim"))
 
     if status == "completed":
         import_state = result.get("import_state")
@@ -400,12 +401,12 @@ def import_research(
                 cited_only=cited_only,
             )
 
-        console.print(f"[green]✓[/green] {result['message']}")
+        console.print("[green]✓[/green]", Text(result["message"]))
         for src in result.get("imported_sources", []):
             if isinstance(src, dict):
-                console.print(f"  • {src.get('title', 'Unknown')}")
+                console.print(Text(f"  • {src.get('title', 'Unknown')}"))
             else:
-                console.print(f"  • {getattr(src, 'title', 'Unknown')}")
+                console.print(Text(f"  • {getattr(src, 'title', 'Unknown')}"))
     except ValueError:
         console.print("[red]Error:[/red] Invalid indices. Use comma-separated numbers like: 0,2,5")
         raise typer.Exit(1) from None

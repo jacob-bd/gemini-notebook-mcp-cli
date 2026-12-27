@@ -2,6 +2,7 @@
 
 import typer
 from rich.table import Table
+from rich.text import Text
 
 from notebooklm_tools.cli.formatters import print_json
 from notebooklm_tools.cli.utils import get_client, handle_error, make_console
@@ -22,15 +23,15 @@ def _print_labels_table(labels: list[dict], notebook_id: str) -> None:
     if not labels:
         console.print(f"[dim]No labels found in notebook {notebook_id}[/dim]")
         return
-    table = Table(title=f"Labels in Notebook {notebook_id}")
+    table = Table(title=Text(f"Labels in Notebook {notebook_id}"))
     table.add_column("Emoji", style="yellow", width=6)
     table.add_column("Name", style="green")
     table.add_column("Label ID", style="cyan", no_wrap=True)
     table.add_column("Sources", style="white", justify="right")
     for lbl in labels:
         table.add_row(
-            lbl.get("emoji") or "",
-            lbl.get("name", ""),
+            Text(lbl.get("emoji") or ""),
+            Text(lbl.get("name") or ""),
             lbl.get("id", "")[:8] + "...",
             str(len(lbl.get("source_ids", []))),
         )
@@ -151,7 +152,7 @@ def create_label(
         if json_output:
             print_json({"status": "success", **result})
         else:
-            console.print(f"[green]✓[/green] {result['message']}")
+            console.print("[green]✓[/green]", Text(result["message"]))
             if result.get("label_id"):
                 console.print(f"  Label ID: {result['label_id']}")
 
@@ -176,7 +177,7 @@ def rename_label(
         if json_output:
             print_json({"status": "success", **result})
         else:
-            console.print(f"[green]✓[/green] {result['message']}")
+            console.print("[green]✓[/green]", Text(result["message"]))
 
     except (ServiceError, NLMError) as e:
         handle_error(e, json_output=locals().get("json_output", False))
@@ -199,7 +200,7 @@ def set_emoji(
         if json_output:
             print_json({"status": "success", **result})
         else:
-            console.print(f"[green]✓[/green] {result['message']}")
+            console.print("[green]✓[/green]", Text(result["message"]))
 
     except (ServiceError, NLMError) as e:
         handle_error(e, json_output=locals().get("json_output", False))
@@ -226,7 +227,7 @@ def move_source(
         if json_output:
             print_json({"status": "success", **result})
         else:
-            console.print(f"[green]✓[/green] {result['message']}")
+            console.print("[green]✓[/green]", Text(result["message"]))
 
     except (ServiceError, NLMError) as e:
         handle_error(e, json_output=locals().get("json_output", False))
@@ -258,7 +259,7 @@ def delete_label(
         if json_output:
             print_json({"status": "success", **result})
         else:
-            console.print(f"[green]✓[/green] {result['message']}")
+            console.print("[green]✓[/green]", Text(result["message"]))
 
     except (ServiceError, NLMError) as e:
         handle_error(e, json_output=locals().get("json_output", False))

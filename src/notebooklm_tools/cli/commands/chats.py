@@ -3,6 +3,7 @@
 import typer
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 
 from notebooklm_tools.cli.formatters import print_json
 from notebooklm_tools.cli.utils import handle_error
@@ -34,11 +35,11 @@ def chats_list(
         sessions = data.get("sessions", [])
         if not sessions:
             console.print(
-                f"[yellow]No chat sessions found for '{data['notebook_title']}'.[/yellow]"
+                Text(f"No chat sessions found for '{data['notebook_title']}'.", style="yellow")
             )
             return
 
-        table = Table(title=f"Chat Sessions — {data['notebook_title']}")
+        table = Table(title=Text(f"Chat Sessions — {data['notebook_title']}"))
         table.add_column("Session ID", style="cyan")
         table.add_column("Turns", justify="right", style="green")
         table.add_column("Preview / First Query", style="white")
@@ -47,7 +48,7 @@ def chats_list(
             table.add_row(
                 s["conversation_id"],
                 str(s["turn_count"]),
-                s["preview"],
+                Text(s["preview"] or ""),
             )
 
         console.print(table)
@@ -71,7 +72,7 @@ def chats_get(
             print_json(data)
             return
 
-        console.print(f"\n[bold cyan]Chat Session — {data['notebook_title']}[/bold cyan]")
+        console.print(Text(f"\nChat Session — {data['notebook_title']}", style="bold cyan"))
         console.print(
             f"[dim]Session ID: {data['conversation_id']} | Turns: {data['turn_count']}[/dim]\n"
         )
@@ -80,8 +81,8 @@ def chats_get(
             t_num = turn.get("turn", 1)
             q = turn.get("query", "")
             a = turn.get("answer", "")
-            console.print(f"[bold yellow]Turn {t_num} User:[/bold yellow] {q}")
-            console.print(f"[bold green]NotebookLM:[/bold green] {a}\n")
+            console.print(Text(f"Turn {t_num} User:", style="bold yellow"), Text(q or ""))
+            console.print("[bold green]NotebookLM:[/bold green]", Text(f"{a}\n"))
     except (ServiceError, NLMError) as e:
         handle_error(e, json_output=json_output)
 
@@ -107,7 +108,8 @@ def chats_export(
         )
         if output:
             console.print(
-                f"[green]✓[/green] Exported chat transcript to [cyan]{data['file_path']}[/cyan]"
+                "[green]✓[/green] Exported chat transcript to",
+                Text(str(data["file_path"]), style="cyan"),
             )
         else:
             typer.echo(data["content"])
@@ -163,7 +165,8 @@ def chats_delete(
             print_json(data)
             return
         console.print(
-            f"[green]✓[/green] Deleted chat history for [cyan]{data['notebook_title']}[/cyan]."
+            "[green]✓[/green] Deleted chat history for",
+            Text(data["notebook_title"] or "", style="cyan").append("."),
         )
     except (ServiceError, NLMError) as e:
         handle_error(e, json_output=json_output)

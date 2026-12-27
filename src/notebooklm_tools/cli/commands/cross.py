@@ -2,6 +2,7 @@
 
 import typer
 from rich.panel import Panel
+from rich.text import Text
 
 from notebooklm_tools.cli.utils import make_console
 from notebooklm_tools.services.errors import ServiceError
@@ -60,7 +61,7 @@ def cross_query(
                 all_notebooks=all_notebooks,
             )
 
-        console.print(f"\n[bold]Cross-notebook query:[/bold] {query}")
+        console.print("\n[bold]Cross-notebook query:[/bold]", Text(query))
         console.print(
             f"[dim]{result['notebooks_succeeded']}/{result['notebooks_queried']} "
             f"notebooks responded[/dim]\n"
@@ -69,34 +70,24 @@ def cross_query(
         for r in result["results"]:
             title = r.get("notebook_title") or r["notebook_id"][:12]
             if r["error"]:
-                console.print(
-                    Panel(
-                        f"[red]Error:[/red] {r['error']}",
-                        title=f"[red]{title}[/red]",
-                        border_style="red",
-                    )
-                )
+                color = "red"
+                body = Text.assemble(("Error: ", "red"), str(r["error"]))
             else:
-                sources = ""
+                color = "cyan"
+                body = Text(r["answer"] or "")
                 if r["sources_used"]:
                     source_names = []
                     for s in r["sources_used"]:
                         if isinstance(s, dict):
-                            source_names.append(s.get("title", s.get("id", "?")))
+                            source_names.append(s.get("title") or s.get("id") or "?")
                         else:
                             source_names.append(str(s))
-                    sources = f"\n\n[dim]Sources: {', '.join(source_names)}[/dim]"
-                console.print(
-                    Panel(
-                        f"{r['answer']}{sources}",
-                        title=f"[cyan]{title}[/cyan]",
-                        border_style="cyan",
-                    )
-                )
+                    body.append(f"\n\nSources: {', '.join(source_names)}", style="dim")
+            console.print(Panel(body, title=Text(title, style=color), border_style=color))
 
     except ServiceError as e:
-        console.print(f"[red]Error:[/red] {e.user_message}")
+        console.print("[red]Error:[/red]", Text(e.user_message))
         raise typer.Exit(1) from e
     except Exception as e:
-        console.print(f"[red]Error:[/red] {e}")
+        console.print("[red]Error:[/red]", Text(str(e)))
         raise typer.Exit(1) from e

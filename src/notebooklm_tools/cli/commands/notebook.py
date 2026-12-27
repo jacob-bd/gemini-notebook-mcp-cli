@@ -1,6 +1,7 @@
 """Notebook CLI commands."""
 
 import typer
+from rich.text import Text
 
 from notebooklm_tools.cli.formatters import detect_output_format, get_formatter
 from notebooklm_tools.cli.utils import get_client, handle_error, make_console
@@ -112,7 +113,7 @@ def rename_notebook(
         with get_client(profile) as client:
             result = notebooks_service.rename_notebook(client, notebook_id, new_title)
 
-        console.print(f"[green]✓[/green] {result['message']}")
+        console.print("[green]✓[/green]", Text(result["message"]))
     except (ServiceError, NLMError) as e:
         handle_error(e, json_output=locals().get("json_output", False))
 
@@ -140,7 +141,7 @@ def delete_notebook(
         if json_output:
             get_formatter(detect_output_format(True), console).format_item(result)
         else:
-            console.print(f"[green]✓[/green] {result['message']}")
+            console.print("[green]✓[/green]", Text(result["message"]))
     except (ServiceError, NLMError) as e:
         handle_error(e, json_output=locals().get("json_output", False))
 

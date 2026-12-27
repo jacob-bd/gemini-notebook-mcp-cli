@@ -7,8 +7,8 @@ import sys
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-from rich.markup import escape
 from rich.table import Table
+from rich.text import Text
 
 if TYPE_CHECKING:
     from rich.console import Console
@@ -147,9 +147,9 @@ class TableFormatter(Formatter):
             else:
                 updated_str = "-"
 
-            row = [
+            row: list[str | Text] = [
                 str(nb.id),  # Full ID for copy/paste
-                nb.title,
+                Text(nb.title or ""),
                 str(src_count),
                 updated_str,
             ]
@@ -205,12 +205,12 @@ class TableFormatter(Formatter):
 
             row = [
                 src_id,
-                src_title,
+                Text(src_title or ""),
                 src_type,
                 str(status) if status is not None else "-",
             ]
             if full:
-                row.extend([src_url or "-", "⚠️" if is_stale else ""])
+                row.extend([Text(src_url or "-"), "⚠️" if is_stale else ""])
             table.add_row(*row)
 
         self.console.print(table)
@@ -283,18 +283,18 @@ class TableFormatter(Formatter):
 
             if art_status in status_config:
                 style, symbol = status_config[art_status]
-                status_display = f"[{style}]{symbol} {art_status}[/{style}]"
+                status_display = Text(f"{symbol} {art_status}", style=style)
             else:
-                status_display = escape(art_status)
+                status_display = Text(art_status)
 
             row = [
-                escape(art_id),
-                escape(art_title) if art_title else "-",
-                escape(art_type),
+                Text(art_id),
+                Text(art_title or "-"),
+                Text(art_type),
                 status_display,
             ]
             if full:
-                row.append(escape(art_url) if art_url else "-")
+                row.append(Text(art_url or "-"))
                 fields: list[tuple[str, str]] = []
                 if art_url:
                     fields.append(("URL", art_url))
@@ -318,19 +318,19 @@ class TableFormatter(Formatter):
             self.console.print()
             self.console.print("[bold]Details[/bold]")
             for label, item_id, fields in details:
-                header = (
-                    f"{escape(label)} ({escape(item_id)})" if label != item_id else escape(item_id)
-                )
-                self.console.print(f"  [cyan]{header}[/cyan]", soft_wrap=True)
+                header = f"{label} ({item_id})" if label != item_id else item_id
+                self.console.print(Text(f"  {header}", style="cyan"), soft_wrap=True)
                 for field_name, field_value in fields:
-                    self.console.print(
-                        f"    {field_name}: {escape(field_value)}",
-                        soft_wrap=True,
-                    )
+                    self.console.print(Text(f"    {field_name}: {field_value}"), soft_wrap=True)
+
+    def _literal(self, value: Any) -> Text:
+        """Render a value as received: no markup tags, no emoji codes."""
+        # escape() is not enough: ":x:" would still become an emoji and "\[" would become "[".
+        return self.console.render_str(str(value), markup=False, emoji=False)
 
     def format_item(self, item: Any, title: str = "") -> None:
         if title:
-            self.console.print(f"[bold]{title}[/bold]")
+            self.console.print(Text(title, style="bold"))
 
         if isinstance(item, dict):
             data = item
@@ -344,16 +344,18 @@ class TableFormatter(Formatter):
         for key, value in data.items():
             # Special handling for sources list
             if key == "sources" and isinstance(value, list):
-                self.console.print(f"  [cyan]{key}:[/cyan]")
+                self.console.print(Text(f"  {key}:", style="cyan"))
                 for src in value:
                     if isinstance(src, dict):
                         self.console.print(
-                            f"    • {src.get('title', 'Untitled')} [dim]({src.get('id', '')})[/dim]"
+                            "    •",
+                            self._literal(src.get("title", "Untitled")),
+                            Text(f"({src.get('id', '')})", style="dim"),
                         )
                     else:
-                        self.console.print(f"    • {src}")
+                        self.console.print("    •", self._literal(src))
             else:
-                self.console.print(f"  [cyan]{key}:[/cyan] {value}")
+                self.console.print(Text(f"  {key}:", style="cyan"), self._literal(value))
 
 
 class JsonFormatter(Formatter):

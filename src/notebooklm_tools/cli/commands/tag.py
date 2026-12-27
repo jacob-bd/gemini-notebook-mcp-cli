@@ -2,6 +2,7 @@
 
 import typer
 from rich.table import Table
+from rich.text import Text
 
 from notebooklm_tools.cli.utils import make_console
 from notebooklm_tools.services import smart_select as smart_select_service
@@ -28,11 +29,12 @@ def tag_add(
         tag_list = [t.strip() for t in tags.split(",") if t.strip()]
         result = smart_select_service.tag_add(notebook_id, tag_list, title)
         console.print(
-            f"[green]\u2713[/green] Tags updated for [bold]{result.get('notebook_title') or notebook_id}[/bold]"
+            "[green]\u2713[/green] Tags updated for",
+            Text(result.get("notebook_title") or notebook_id, style="bold"),
         )
-        console.print(f"  Tags: {', '.join(result['tags'])}")
+        console.print(Text(f"  Tags: {', '.join(result['tags'])}"))
     except ServiceError as e:
-        console.print(f"[red]Error:[/red] {e.user_message}")
+        console.print("[red]Error:[/red]", Text(e.user_message))
         raise typer.Exit(1) from e
 
 
@@ -46,11 +48,11 @@ def tag_remove(
         tag_list = [t.strip() for t in tags.split(",") if t.strip()]
         result = smart_select_service.tag_remove(notebook_id, tag_list)
         if result["tags"]:
-            console.print(f"[green]\u2713[/green] Tags updated: {', '.join(result['tags'])}")
+            console.print("[green]\u2713[/green] Tags updated:", Text(", ".join(result["tags"])))
         else:
-            console.print(f"[green]\u2713[/green] All tags removed from notebook {notebook_id}")
+            console.print("[green]\u2713[/green] All tags removed from notebook", Text(notebook_id))
     except ServiceError as e:
-        console.print(f"[red]Error:[/red] {e.user_message}")
+        console.print("[red]Error:[/red]", Text(e.user_message))
         raise typer.Exit(1) from e
 
 
@@ -75,7 +77,7 @@ def tag_list() -> None:
         title = entry.get("notebook_title") or "(untitled)"
         nb_id = entry["notebook_id"][:12] + "..."
         tags = ", ".join(entry["tags"])
-        table.add_row(title, nb_id, tags)
+        table.add_row(Text(title), Text(nb_id), Text(tags))
 
     console.print(table)
 
@@ -89,14 +91,14 @@ def tag_select(
         result = smart_select_service.smart_select(query)
 
         if result["count"] == 0:
-            console.print(f"[dim]No notebooks match query: '{query}'[/dim]")
+            console.print(Text(f"No notebooks match query: '{query}'", style="dim"))
             return
 
-        console.print(f"[bold]Matching notebooks for:[/bold] {query}")
+        console.print("[bold]Matching notebooks for:[/bold]", Text(query))
         for i, entry in enumerate(result["matched_notebooks"], 1):
             title = entry.get("notebook_title") or entry["notebook_id"][:12]
             tags = ", ".join(entry["tags"])
-            console.print(f"  {i}. [cyan]{title}[/cyan] — {tags}")
+            console.print(Text.assemble(f"  {i}. ", (title, "cyan"), f" — {tags}"))
     except ServiceError as e:
-        console.print(f"[red]Error:[/red] {e.user_message}")
+        console.print("[red]Error:[/red]", Text(e.user_message))
         raise typer.Exit(1) from e

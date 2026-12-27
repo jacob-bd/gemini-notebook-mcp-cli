@@ -2,6 +2,7 @@
 
 import typer
 from rich.table import Table
+from rich.text import Text
 
 from notebooklm_tools.cli.formatters import print_json
 from notebooklm_tools.cli.utils import get_client, handle_error, make_console
@@ -43,16 +44,18 @@ def list_notes(
                 console.print(f"[dim]No notes found in notebook {notebook_id}[/dim]")
                 return
 
-            table = Table(title=f"Notes in Notebook {notebook_id}")
+            table = Table(title=Text(f"Notes in Notebook {notebook_id}"))
             table.add_column("ID", style="cyan", no_wrap=True)
             table.add_column("Title", style="green")
             table.add_column("Preview", style="white")
 
             for note in notes:
-                preview = note.get("preview", "")[:100]
+                preview = (note.get("preview") or "")[:100]
                 if len(preview) == 100:
                     preview += "..."
-                table.add_row(note["id"][:8] + "...", note.get("title", "Untitled"), preview)
+                table.add_row(
+                    note["id"][:8] + "...", Text(note.get("title") or "Untitled"), Text(preview)
+                )
 
             console.print(table)
             console.print(f"\n[dim]Total: {result['count']} note(s)[/dim]")
@@ -75,8 +78,8 @@ def create_note(
             result = notes_service.create_note(client, notebook_id, content, title)
 
         console.print(f"[green]✓[/green] Note created: {result['note_id']}")
-        console.print(f"  Title: {result['title']}")
-        console.print(f"  Preview: {result['content_preview']}")
+        console.print(Text(f"  Title: {result['title']}"))
+        console.print(Text(f"  Preview: {result['content_preview']}"))
 
     except (ServiceError, NLMError) as e:
         handle_error(e, json_output=locals().get("json_output", False))
@@ -96,7 +99,7 @@ def update_note(
         with get_client(profile) as client:
             result = notes_service.update_note(client, notebook_id, note_id, content, title)
 
-        console.print(f"[green]✓[/green] {result['message']}")
+        console.print("[green]✓[/green]", Text(result["message"]))
 
     except (ServiceError, NLMError) as e:
         handle_error(e, json_output=locals().get("json_output", False))
@@ -121,7 +124,7 @@ def delete_note(
         with get_client(profile) as client:
             result = notes_service.delete_note(client, notebook_id, note_id)
 
-        console.print(f"[green]✓[/green] {result['message']}")
+        console.print("[green]✓[/green]", Text(result["message"]))
 
     except (ServiceError, NLMError) as e:
         handle_error(e, json_output=locals().get("json_output", False))

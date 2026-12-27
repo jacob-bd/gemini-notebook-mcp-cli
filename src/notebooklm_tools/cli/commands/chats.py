@@ -8,6 +8,7 @@ from rich.text import Text
 from notebooklm_tools.cli.formatters import print_json
 from notebooklm_tools.cli.utils import handle_error
 from notebooklm_tools.services import ServiceError, chats
+from notebooklm_tools.services.aliases import get_alias_manager
 from notebooklm_tools.services.errors import NLMError
 
 console = Console()
@@ -27,6 +28,7 @@ def chats_list(
 ) -> None:
     """List chat sessions for a notebook."""
     try:
+        notebook = get_alias_manager().resolve(notebook)
         data = chats.list_chat_sessions(notebook=notebook, limit=limit, profile=profile)
         if json_output:
             print_json(data)
@@ -65,6 +67,7 @@ def chats_get(
 ) -> None:
     """Get full transcript of a chat session."""
     try:
+        notebook = get_alias_manager().resolve(notebook)
         data = chats.get_chat_session(
             notebook=notebook, conversation_id=conversation_id, profile=profile
         )
@@ -99,6 +102,7 @@ def chats_export(
 ) -> None:
     """Export a chat transcript to Markdown or JSON."""
     try:
+        notebook = get_alias_manager().resolve(notebook)
         data = chats.export_chat_session(
             notebook=notebook,
             conversation_id=conversation_id,
@@ -130,6 +134,7 @@ def chats_to_note(
 ) -> None:
     """Save a chat turn or full chat session as a Note in the notebook."""
     try:
+        notebook = get_alias_manager().resolve(notebook)
         data = chats.save_chat_to_note(
             notebook=notebook,
             conversation_id=conversation_id,
@@ -153,6 +158,8 @@ def chats_delete(
     profile: str | None = typer.Option(None, "--profile", "-p", help="Profile name"),
 ) -> None:
     """Permanently delete all chat history for a notebook."""
+    notebook = get_alias_manager().resolve(notebook)
+
     if not confirm:
         typer.confirm(
             f"Permanently delete all chat history for notebook '{notebook}'?",

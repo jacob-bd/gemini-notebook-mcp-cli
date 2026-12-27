@@ -16,6 +16,7 @@ def batch(
     tags: str | None = None,
     all: bool = False,
     confirm: bool = False,
+    approved_ids: list[str] | None = None,
 ) -> ResultDict:
     """Perform batch operations across multiple notebooks.
 
@@ -33,9 +34,10 @@ def batch(
         titles: Comma-separated notebook titles (for action=create)
         artifact_type: Artifact type (for action=studio): audio, video, report, etc.
         notebook_names: Comma-separated notebook names or IDs
-        tags: Comma-separated tags to select notebooks
+        tags: Match any complete comma-separated tag, ignoring case
         all: Apply to ALL notebooks
         confirm: Must be True for delete and studio actions
+        approved_ids: For delete, pass back the exact IDs from the user-approved preview.
     """
     try:
         names = (
@@ -72,14 +74,26 @@ def batch(
             return {"status": "success", **result}
 
         elif action == "delete":
-            if not confirm:
-                return {
-                    "status": "error",
-                    "error": "Batch delete not confirmed. Ask the user to confirm before setting confirm=True.",
-                    "warning": "This action is IRREVERSIBLE. Multiple notebooks will be permanently deleted.",
-                }
+            if all:
+                return error_result("Select specific notebooks or tags for batch deletion.")
             client = get_client()
-            result = batch_service.batch_delete(client, names, tag_list, confirm=True)
+            if not confirm:
+                targets = batch_service.preview_batch_delete(client, names, tag_list)
+                return {
+                    "status": "confirmation_required",
+                    "action": "delete",
+                    "notebooks": [
+                        {"notebook_id": nb_id, "notebook_title": title} for nb_id, title in targets
+                    ],
+                    "approved_ids": [nb_id for nb_id, _ in targets],
+                    "message": (
+                        "Deletion is irreversible. Show the list to the user. After approval, "
+                        "repeat the selection with confirm=True and the returned approved_ids."
+                    ),
+                }
+            result = batch_service.batch_delete(
+                client, names, tag_list, confirm=True, approved_ids=approved_ids
+            )
             return {"status": "success", **result}
 
         elif action == "studio":

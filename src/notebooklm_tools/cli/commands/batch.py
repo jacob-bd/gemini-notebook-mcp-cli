@@ -120,17 +120,25 @@ def batch_delete(
     from notebooklm_tools.cli.utils import get_client
     from notebooklm_tools.services import batch as batch_service
 
-    if not confirm:
-        typer.confirm("This will PERMANENTLY delete multiple notebooks. Continue?", abort=True)
-        confirm = True
-
     try:
         client = get_client()
         names = [n.strip() for n in notebooks.split(",") if n.strip()] if notebooks else None
         tag_list = [t.strip() for t in tags.split(",") if t.strip()] if tags else None
 
+        approved_ids = None
+        if not confirm:
+            targets = batch_service.preview_batch_delete(client, names, tag_list)
+            approved_ids = [nb_id for nb_id, _ in targets]
+            for nb_id, title in targets:
+                console.print(f"  {title or '(untitled)'} ({nb_id})", markup=False, emoji=False)
+            confirm = typer.confirm(
+                f"Permanently delete the {len(targets)} listed notebook(s)?", abort=True
+            )
+
         with console.status("[dim]Deleting notebooks...[/dim]"):
-            result = batch_service.batch_delete(client, names, tag_list, confirm=True)
+            result = batch_service.batch_delete(
+                client, names, tag_list, confirm=confirm, approved_ids=approved_ids
+            )
         _print_batch_result(result)
     except ServiceError as e:
         console.print(f"[red]Error:[/red] {e.user_message}")

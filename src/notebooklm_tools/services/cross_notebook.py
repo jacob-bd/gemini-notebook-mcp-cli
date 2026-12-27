@@ -82,7 +82,7 @@ def _resolve_notebook_ids(
     Args:
         client: Authenticated client
         notebook_names: Explicit notebook names/IDs
-        tags: Select by tags via smart_select
+        tags: Match any complete tag, ignoring case
         all_notebooks: Query all notebooks
 
     Returns:
@@ -103,8 +103,8 @@ def _resolve_notebook_ids(
         return [(nb["id"], nb["title"]) for nb in result["notebooks"]]
 
     if tags:
-        tag_query = " ".join(tags)
-        select_result = smart_select_service.smart_select(tag_query)
+        tag_query = ",".join(tags)
+        select_result = smart_select_service.smart_select(tag_query, exact_tags=True)
         if not select_result["matched_notebooks"]:
             raise ValidationError(
                 f"No notebooks matched tags: {tags}",

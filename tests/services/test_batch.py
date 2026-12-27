@@ -193,3 +193,84 @@ def test_mcp_batch_studio_with_confirm_executes():
     mock_batch_studio.assert_called_once_with(
         fake_client, "audio", ["nb-1"], None, False, confirm=True
     )
+
+
+@pytest.fixture
+def overlapping_tags():
+    from notebooklm_tools.services.smart_select import tag_add
+
+    tag_add("nb-1", ["machine learning"], "Models")
+    tag_add("nb-2", ["machine"], "Hardware")
+    tag_add("nb-3", ["learning"], "Courses")
+    tag_add("nb-4", ["ai"], "AI")
+
+
+def test_batch_exact_tags_preserve_any_match(mock_client, overlapping_tags):
+    result = batch_query(mock_client, "test", tags=[" Machine Learning ", "ai"])
+    assert {item["notebook_id"] for item in result["items"]} == {"nb-1", "nb-4"}
+
+
+def test_batch_delete_never_falls_back_to_individual_words(mock_client, overlapping_tags):
+    with pytest.raises(ValidationError, match="No notebooks matched"):
+        batch_delete(mock_client, tags=["deep learning"], confirm=True)
+    mock_client.delete_notebook.assert_not_called()
+    batch_delete(mock_client, tags=["machine learning"], confirm=True)
+    mock_client.delete_notebook.assert_called_once_with("nb-1")
+
+
+def test_mcp_batch_delete_previews_and_checks_approved_ids(mock_client, overlapping_tags):
+    from notebooklm_tools.mcp.tools import batch
+    from notebooklm_tools.services.smart_select import tag_add
+
+    with patch("notebooklm_tools.mcp.tools.batch.get_client", return_value=mock_client):
+        preview = batch(action="delete", tags="machine learning")
+        assert preview["status"] == "confirmation_required"
+        assert preview["notebooks"] == [{"notebook_id": "nb-1", "notebook_title": "Models"}]
+        assert preview["approved_ids"] == ["nb-1"]
+        mock_client.delete_notebook.assert_not_called()
+        tag_add("nb-5", ["machine learning"])
+        changed = batch(
+            action="delete",
+            tags="machine learning",
+            confirm=True,
+            approved_ids=preview["approved_ids"],
+        )
+        assert changed["status"] == "error"
+        mock_client.delete_notebook.assert_not_called()
+
+
+@pytest.mark.parametrize("answer", ["n", "y"])
+def test_cli_delete_previews_only_exact_targets(mock_client, overlapping_tags, answer):
+    from typer.testing import CliRunner
+
+    from notebooklm_tools.cli.commands.batch import app
+
+    with patch("notebooklm_tools.cli.utils.get_client", return_value=mock_client):
+        result = CliRunner().invoke(
+            app, ["delete", "--tags", "machine learning"], input=answer + "\n"
+        )
+    assert "Models" in result.output and "nb-1" in result.output
+    assert "Hardware" not in result.output and "Courses" not in result.output
+    if answer == "y":
+        assert result.exit_code == 0, result.output
+        mock_client.delete_notebook.assert_called_once_with("nb-1")
+    else:
+        assert result.exit_code != 0
+        mock_client.delete_notebook.assert_not_called()
+
+
+def test_mcp_batch_delete_approved_selection(mock_client, overlapping_tags):
+    from notebooklm_tools.mcp.tools import batch
+
+    with patch("notebooklm_tools.mcp.tools.batch.get_client", return_value=mock_client):
+        result = batch(
+            action="delete", tags="machine learning", confirm=True, approved_ids=["nb-1"]
+        )
+    assert result["succeeded"] == 1
+    mock_client.delete_notebook.assert_called_once_with("nb-1")
+
+
+def test_batch_delete_rejects_multiple_selectors(mock_client, overlapping_tags):
+    with pytest.raises(ValidationError, match="Ambiguous"):
+        batch_delete(mock_client, notebook_names=["nb-4"], tags=["machine learning"], confirm=True)
+    mock_client.delete_notebook.assert_not_called()

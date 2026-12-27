@@ -142,6 +142,19 @@ class TestSmartSelect:
         result = smart_select("AI Research")
         assert result["count"] == 1
 
+    def test_select_by_multi_word_tag(self, tags_dir):
+        tag_add("nb-001", ["machine learning", "ai"], "ML")
+        tag_add("nb-002", ["cooking"], "Recipes")
+        for query in ("machine learning", " Machine Learning ", "finance, machine learning"):
+            result = smart_select(query)
+            assert [nb["notebook_id"] for nb in result["matched_notebooks"]] == ["nb-001"], query
+
+    def test_select_ranks_multi_word_and_single_word_tags(self, tags_dir):
+        tag_add("nb-001", ["ai"], "One")
+        tag_add("nb-002", ["machine learning", "ai"], "Two")
+        result = smart_select("machine learning,ai")
+        assert [nb["notebook_id"] for nb in result["matched_notebooks"]] == ["nb-002", "nb-001"]
+
     def test_select_ranked_by_match_count(self, tags_dir):
         tag_add("nb-001", ["ai", "mcp", "tools"], "All Three")
         tag_add("nb-002", ["ai", "mcp"], "Two")

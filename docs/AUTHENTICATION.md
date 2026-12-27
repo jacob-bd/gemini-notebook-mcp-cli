@@ -212,6 +212,8 @@ fails, so a scheduler can react. Example launchd/cron keep-alive (every 30 min):
 
 ## Enterprise / Google Workspace
 
+Use only an approved HTTPS host in `NOTEBOOKLM_BASE_URL`. An optional `:443` and a trailing slash are accepted. Omit credentials, paths, query strings and fragments. Set the project and location separately.
+
 If your organization uses **Gemini Notebook Enterprise**, ask your Enterprise administrator for the project ID or number, the deployment location/multi-region, and confirmation that your account has access. Use the project- and location-specific host configured by your administrator (normally `notebook.cloud.google.com`). Set the base URL, project, and location before authenticating:
 
 ```bash

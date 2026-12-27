@@ -87,38 +87,23 @@ def get_base_url(profile_host: str | None = None) -> str:
     Set NOTEBOOKLM_BASE_URL to override, e.g. for enterprise:
         export NOTEBOOKLM_BASE_URL=https://notebooklm.cloud.google.com
     """
-    from urllib.parse import urlparse
-
     env_override = os.environ.get("NOTEBOOKLM_BASE_URL")
     if env_override:
-        raw = env_override.strip()
-        parsed = urlparse(raw)
-        host = (parsed.hostname or "").lower()
-        if parsed.scheme != "https" or host not in _ALLOWED_BASE_HOSTS:
-            raise ValueError(
-                f"NOTEBOOKLM_BASE_URL must use https and one of: {_ALLOWED_BASE_HOSTS}. Got: {raw}"
-            )
-        if parsed.username is not None or parsed.password is not None:
-            raise ValueError(f"NOTEBOOKLM_BASE_URL must not contain credentials. Got: {raw}")
-        try:
-            port = parsed.port
-        except ValueError as exc:
-            raise ValueError(
-                f"NOTEBOOKLM_BASE_URL has an invalid port. Got: {raw}"  # pragma: no cover
-            ) from exc
-        if port not in (None, 443):
-            raise ValueError(f"NOTEBOOKLM_BASE_URL must use default https port 443. Got: {raw}")
-        if parsed.path not in ("", "/") or parsed.params or parsed.query or parsed.fragment:
-            raise ValueError(
-                f"NOTEBOOKLM_BASE_URL must not include path, params, query, or fragment. Got: {raw}"
-            )
-        return f"https://{host}"
+        # Compare the complete origin. A URL parser may silently discard extra
+        # components or include credentials in a chained parsing exception.
+        origin = env_override.strip().lower().removesuffix("/").removesuffix(":443")
+        for host in _ALLOWED_BASE_HOSTS:
+            if origin == f"https://{host}":
+                return origin
+        raise ValueError(
+            f"NOTEBOOKLM_BASE_URL must use https and one of: {', '.join(sorted(_ALLOWED_BASE_HOSTS))}. "
+            "Only port 443 is allowed. Omit credentials, paths, queries and fragments."
+        )
 
     if profile_host and profile_host in _ALLOWED_BASE_HOSTS:
         return f"https://{profile_host}"
 
-    url = "https://notebooklm.google.com"
-    return url
+    return "https://notebooklm.google.com"
 
 
 def get_enterprise_project_id() -> str:

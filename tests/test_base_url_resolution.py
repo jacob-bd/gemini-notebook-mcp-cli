@@ -215,3 +215,35 @@ class TestBaseClientHostRouting:
         assert get_notebook_url("nb/123") == (
             "https://notebook.cloud.google.com/eu/notebook/nb%2F123?project=project-123"
         )
+
+
+@pytest.mark.parametrize("host", sorted(_ALLOWED_BASE_HOSTS))
+def test_base_url_accepts_only_canonical_origins(monkeypatch, host):
+    for suffix in ("", "/", ":443", ":443/"):
+        monkeypatch.setenv("NOTEBOOKLM_BASE_URL", f"  HTTPS://{host.upper()}{suffix}  ")
+        assert get_base_url() == f"https://{host}"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://review-marker@notebook.google.com",
+        "https://user:review-marker@notebook.google.com",
+        "https://notebook.google.com?key=review-marker",
+        "https://notebook.google.com/#review-marker",
+        "https://notebook.google.com/review-marker",
+        "https://notebook.google.com:review-marker",
+        "https://review-marker.invalid",
+        "https://notebook.google.com:",
+        "https://notebook.google.com:443?",
+        "https://notebook.google.com//",
+        "https://notebook.\ngoogle.com",
+    ],
+)
+def test_invalid_base_url_is_never_echoed(monkeypatch, url):
+    import traceback
+
+    monkeypatch.setenv("NOTEBOOKLM_BASE_URL", url)
+    with pytest.raises(ValueError, match="NOTEBOOKLM_BASE_URL") as error:
+        get_base_url()
+    assert "review-marker" not in "".join(traceback.format_exception(error.value))

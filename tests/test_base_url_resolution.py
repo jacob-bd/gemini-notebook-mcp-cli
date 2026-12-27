@@ -57,6 +57,48 @@ class TestGetBaseUrlPrecedence:
         assert "notebook.google.com" in _ALLOWED_BASE_HOSTS
         assert "notebooklm.google.com" in _ALLOWED_BASE_HOSTS
 
+    @pytest.mark.parametrize(
+        "bad_url",
+        [
+            "https://user:secret@notebooklm.google.com",
+            "https://user@notebooklm.google.com",
+        ],
+    )
+    def test_env_override_rejects_userinfo(self, monkeypatch, bad_url):
+        monkeypatch.setenv("NOTEBOOKLM_BASE_URL", bad_url)
+        with pytest.raises(ValueError):
+            get_base_url()
+
+    def test_env_override_rejects_non_443_port(self, monkeypatch):
+        monkeypatch.setenv("NOTEBOOKLM_BASE_URL", "https://notebooklm.google.com:8443")
+        with pytest.raises(ValueError):
+            get_base_url()
+
+    def test_env_override_accepts_default_443_port(self, monkeypatch):
+        monkeypatch.setenv("NOTEBOOKLM_BASE_URL", "https://notebooklm.google.com:443")
+        assert get_base_url() == "https://notebooklm.google.com"
+
+    @pytest.mark.parametrize(
+        "bad_url",
+        [
+            "https://notebooklm.google.com/extra",
+            "https://notebooklm.google.com?a=1",
+            "https://notebooklm.google.com#frag",
+        ],
+    )
+    def test_env_override_rejects_extra_uri_components(self, monkeypatch, bad_url):
+        monkeypatch.setenv("NOTEBOOKLM_BASE_URL", bad_url)
+        with pytest.raises(ValueError):
+            get_base_url()
+
+    def test_env_override_accepts_trailing_slash(self, monkeypatch):
+        monkeypatch.setenv("NOTEBOOKLM_BASE_URL", "https://notebooklm.google.com/")
+        assert get_base_url() == "https://notebooklm.google.com"
+
+    def test_env_override_normalizes_uppercase_hostname(self, monkeypatch):
+        monkeypatch.setenv("NOTEBOOKLM_BASE_URL", "https://NOTEBOOKLM.GOOGLE.COM")
+        assert get_base_url() == "https://notebooklm.google.com"
+
 
 class TestBaseClientHostRouting:
     def test_client_uses_base_host_for_urls(self, monkeypatch):

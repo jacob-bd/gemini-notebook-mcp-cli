@@ -91,13 +91,28 @@ def get_base_url(profile_host: str | None = None) -> str:
 
     env_override = os.environ.get("NOTEBOOKLM_BASE_URL")
     if env_override:
-        url = env_override.rstrip("/")
-        parsed = urlparse(url)
-        if parsed.scheme != "https" or parsed.hostname not in _ALLOWED_BASE_HOSTS:
+        raw = env_override.strip()
+        parsed = urlparse(raw)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or host not in _ALLOWED_BASE_HOSTS:
             raise ValueError(
-                f"NOTEBOOKLM_BASE_URL must use https and one of: {_ALLOWED_BASE_HOSTS}. Got: {url}"
+                f"NOTEBOOKLM_BASE_URL must use https and one of: {_ALLOWED_BASE_HOSTS}. Got: {raw}"
             )
-        return f"{parsed.scheme}://{parsed.netloc}"
+        if parsed.username is not None or parsed.password is not None:
+            raise ValueError(f"NOTEBOOKLM_BASE_URL must not contain credentials. Got: {raw}")
+        try:
+            port = parsed.port
+        except ValueError as exc:
+            raise ValueError(
+                f"NOTEBOOKLM_BASE_URL has an invalid port. Got: {raw}"  # pragma: no cover
+            ) from exc
+        if port not in (None, 443):
+            raise ValueError(f"NOTEBOOKLM_BASE_URL must use default https port 443. Got: {raw}")
+        if parsed.path not in ("", "/") or parsed.params or parsed.query or parsed.fragment:
+            raise ValueError(
+                f"NOTEBOOKLM_BASE_URL must not include path, params, query, or fragment. Got: {raw}"
+            )
+        return f"https://{host}"
 
     if profile_host and profile_host in _ALLOWED_BASE_HOSTS:
         return f"https://{profile_host}"

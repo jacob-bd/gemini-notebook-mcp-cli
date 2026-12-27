@@ -2,6 +2,7 @@
 
 import typer
 from rich.table import Table
+from rich.text import Text
 
 from notebooklm_tools.cli.utils import make_console
 from notebooklm_tools.services.errors import ServiceError
@@ -31,7 +32,7 @@ def _print_batch_result(result: dict) -> None:
         else:
             status = "[red]\u2717[/red]"
             details = item.get("error", "Unknown error")[:80]
-        table.add_row(title, status, details)
+        table.add_row(Text(title), status, Text(details))
 
     console.print(table)
 
@@ -58,7 +59,7 @@ def batch_query(
             result = batch_service.batch_query(client, query, names, tag_list, all_notebooks)
         _print_batch_result(result)
     except ServiceError as e:
-        console.print(f"[red]Error:[/red] {e.user_message}")
+        console.print("[red]Error:[/red]", Text(e.user_message))
         raise typer.Exit(1) from e
 
 
@@ -84,7 +85,7 @@ def batch_add_source(
             result = batch_service.batch_add_source(client, url, names, tag_list, all_notebooks)
         _print_batch_result(result)
     except ServiceError as e:
-        console.print(f"[red]Error:[/red] {e.user_message}")
+        console.print("[red]Error:[/red]", Text(e.user_message))
         raise typer.Exit(1) from e
 
 
@@ -104,7 +105,7 @@ def batch_create(
             result = batch_service.batch_create(client, title_list)
         _print_batch_result(result)
     except ServiceError as e:
-        console.print(f"[red]Error:[/red] {e.user_message}")
+        console.print("[red]Error:[/red]", Text(e.user_message))
         raise typer.Exit(1) from e
 
 
@@ -133,7 +134,7 @@ def batch_delete(
             result = batch_service.batch_delete(client, names, tag_list, confirm=True)
         _print_batch_result(result)
     except ServiceError as e:
-        console.print(f"[red]Error:[/red] {e.user_message}")
+        console.print("[red]Error:[/red]", Text(e.user_message))
         raise typer.Exit(1) from e
 
 
@@ -163,5 +164,5 @@ def batch_studio(
             )
         _print_batch_result(result)
     except ServiceError as e:
-        console.print(f"[red]Error:[/red] {e.user_message}")
+        console.print("[red]Error:[/red]", Text(e.user_message))
         raise typer.Exit(1) from e

@@ -1,6 +1,7 @@
 """Source CLI commands."""
 
 import typer
+from rich.text import Text
 
 from notebooklm_tools.cli.formatters import detect_output_format, get_formatter
 from notebooklm_tools.cli.utils import get_client, handle_error, make_console
@@ -148,7 +149,9 @@ def add_source(
                     return
                 ready_msg = " (ready)" if wait else ""
                 for r in bulk_result["results"]:
-                    console.print(f"[green]✓[/green] Added source: {r['title']}{ready_msg}")
+                    console.print(
+                        "[green]✓[/green] Added source:", Text(f"{r['title']}{ready_msg}")
+                    )
                     console.print(f"[dim]  Source ID: {r['source_id']}[/dim]")
                 console.print(f"\n[green]✓[/green] {bulk_result['added_count']} source(s) added.")
                 return
@@ -163,7 +166,9 @@ def add_source(
 
             if source_type == "url":
                 if wait and not json_output:
-                    console.print(f"[blue]Adding {source_url} and waiting for processing...[/blue]")
+                    console.print(
+                        Text(f"Adding {source_url} and waiting for processing...", style="blue")
+                    )
                 result = sources_service.add_source(
                     client,
                     notebook_id,
@@ -209,11 +214,14 @@ def add_source(
                             ValidationError(f"File not found: {file}"),
                             json_output=True,
                         )
-                    console.print(f"[red]Error:[/red] File not found: {file}")
+                    console.print("[red]Error:[/red] File not found:", Text(file))
                     raise typer.Exit(1)
                 if not json_output:
                     console.print(
-                        f"[blue]Uploading {file_path.name}{'...' if not wait else ' and waiting for processing...'}[/blue]"
+                        Text(
+                            f"Uploading {file_path.name}{'...' if not wait else ' and waiting for processing...'}",
+                            style="blue",
+                        )
                     )
                 result = sources_service.add_source(
                     client,
@@ -232,7 +240,7 @@ def add_source(
             get_formatter(detect_output_format(True), console).format_item(result)
             return
         ready_msg = " (ready)" if wait else ""
-        console.print(f"[green]✓[/green] Added source: {result['title']}{ready_msg}")
+        console.print("[green]✓[/green] Added source:", Text(f"{result['title']}{ready_msg}"))
         console.print(f"[dim]Source ID: {result['source_id']}[/dim]")
     except (ServiceError, NLMError) as e:
         handle_error(e, json_output=locals().get("json_output", False))
@@ -294,7 +302,7 @@ def get_source_content(
 
             Path(output).write_text(content["content"], encoding="utf-8")
             console.print(
-                f"[green]✓[/green] Wrote {content['char_count']:,} characters to {output}"
+                f"[green]✓[/green] Wrote {content['char_count']:,} characters to", Text(str(output))
             )
         else:
             fmt = detect_output_format(json_output)
@@ -320,7 +328,7 @@ def rename_source(
     try:
         with get_client(profile) as client:
             result = sources_service.rename_source(client, notebook_id, source_id, title)
-        console.print(f"[green]✓[/green] Renamed source to: {result['title']}")
+        console.print("[green]✓[/green] Renamed source to:", Text(result["title"] or ""))
         console.print(f"[dim]Source ID: {result['source_id']}[/dim]")
     except (ServiceError, NLMError) as e:
         handle_error(e, json_output=locals().get("json_output", False))

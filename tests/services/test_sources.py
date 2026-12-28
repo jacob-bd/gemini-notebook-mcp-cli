@@ -1,7 +1,7 @@
 """Tests for services.sources module."""
 
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest.mock import MagicMock
 
 import pytest
@@ -16,6 +16,7 @@ from notebooklm_tools.services.sources import (
     describe_source,
     get_source_content,
     list_drive_sources,
+    prepare_file_upload,
     resolve_drive_mime_type,
     sync_drive_sources,
     validate_source_type,
@@ -257,6 +258,32 @@ class TestAddSource:
         with pytest.raises(ValidationError, match="sensitive system directory"):
             add_source(mock_client, "nb-1", "file", file_path=str(path))
 
+        mock_client.add_file.assert_not_called()
+
+    @pytest.mark.parametrize("device_path", [r"\\?\C:\docs\notes.txt", "//./C:/docs/notes.txt"])
+    def test_windows_device_paths_rejected_before_preview_or_upload(
+        self, mock_client, monkeypatch, device_path
+    ):
+        monkeypatch.delenv("NOTEBOOKLM_ALLOWED_FILE_DIRS", raising=False)
+        if os.name != "nt":
+            # Exercise Windows path parsing on non-Windows CI without any file access.
+            path = MagicMock()
+            path.return_value.expanduser.return_value = PureWindowsPath(device_path)
+            monkeypatch.setattr("notebooklm_tools.services.sources.Path", path)
+
+        with pytest.raises(ValidationError, match="Windows device paths"):
+            prepare_file_upload(device_path)
+        with pytest.raises(ValidationError, match="Windows device paths"):
+            add_source(mock_client, "nb-1", "file", file_path=device_path)
+        mock_client.add_file.assert_not_called()
+
+    def test_windows_device_path_rejected_after_resolution(self, mock_client, monkeypatch):
+        resolved = PureWindowsPath(r"\\?\C:\docs\notes.txt")
+        path = MagicMock()
+        path.return_value.expanduser.return_value.resolve.return_value = resolved
+        monkeypatch.setattr("notebooklm_tools.services.sources.Path", path)
+        with pytest.raises(ValidationError, match="Windows device paths"):
+            add_source(mock_client, "nb-1", "file", file_path="notes.txt")
         mock_client.add_file.assert_not_called()
 
     def test_add_file_source_rejects_symlink_into_sensitive_dir(

@@ -4,7 +4,7 @@ import os
 import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from ..core.client import NotebookLMClient
@@ -66,6 +66,15 @@ def _blocked_system_roots() -> tuple[Path, ...]:
     return tuple(roots)
 
 
+def _reject_windows_device_path(path: Path) -> None:
+    # Device namespaces have different resolution rules from ordinary drive
+    # paths. Stripping the prefix could change which file gets opened.
+    if isinstance(path, PureWindowsPath) and path.as_posix().startswith(("//?/", "//./")):
+        raise ValidationError(
+            "Windows device paths are unsupported for uploads. Use a standard file path."
+        )
+
+
 def validate_file_upload_path(file_path: str) -> Path:
     """Validate a local upload path and return its canonical resolved Path.
 
@@ -85,8 +94,11 @@ def validate_file_upload_path(file_path: str) -> Path:
         raise ValidationError("Invalid file path: NUL byte is not allowed.")
 
     try:
-        resolved_path = Path(file_path).expanduser().resolve()
-    except (RuntimeError, ValueError) as e:
+        path = Path(file_path).expanduser()
+        _reject_windows_device_path(path)
+        resolved_path = path.resolve()
+        _reject_windows_device_path(resolved_path)
+    except (OSError, RuntimeError, ValueError) as e:
         raise ValidationError(f"Could not resolve file path '{file_path}': {e}") from e
 
     configured_dirs = os.environ.get("NOTEBOOKLM_ALLOWED_FILE_DIRS", "")

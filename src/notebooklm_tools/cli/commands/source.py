@@ -205,9 +205,7 @@ def add_source(
                     wait_timeout=wait_timeout,
                 )
             elif file:
-                from pathlib import Path
-
-                file_path = Path(file).expanduser().resolve()
+                file_path = sources_service.validate_file_upload_path(file)
                 if not file_path.exists():
                     if json_output:
                         handle_error(

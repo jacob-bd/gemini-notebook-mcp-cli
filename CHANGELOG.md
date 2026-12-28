@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.5] - 2026-12-28
+
+### Fixed
+
+- **Notebook aliases in the CLI.** `nlm chats`, `nlm tag add`, `nlm tag remove`, and `nlm pipeline run` now use the notebook ID saved for an alias. Previously, a chat command could match the alias against an unrelated notebook title and delete the wrong chat history. The interactive deletion prompt now shows the resolved ID for a saved alias.
+- **Windows uploads.** The CLI and MCP server accept files from ordinary Windows folders such as `C:\dev`, `C:\etc`, `C:\proc`, and `C:\sys` again. The corresponding system directories on Linux and macOS remain blocked.
+
+### Security
+
+- **Windows file uploads.** The CLI and MCP server apply stricter checks to local file paths. Use a standard Windows path when adding a file. MCP uploads still require confirmation.
+
+### Credits
+
+Thanks to [@hichembenamara](https://github.com/hichembenamara) for fixing notebook aliases ([#462](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/462)) and [@jinwovo](https://github.com/jinwovo) for reporting and fixing the Windows upload regression ([#463](https://github.com/jacob-bd/gemini-notebook-mcp-cli/issues/463), [#464](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/464)) and privately reporting the security issue.
+
 ## [0.21.4] - 2026-12-27
 
 ### Fixed

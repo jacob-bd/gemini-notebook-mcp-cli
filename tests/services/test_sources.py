@@ -225,11 +225,37 @@ class TestAddSource:
 
         mock_client.add_file.assert_not_called()
 
-    def test_add_file_source_rejects_sensitive_system_path(self, mock_client, monkeypatch):
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX system directories")
+    @pytest.mark.parametrize("directory", ["/etc", "/proc", "/sys", "/dev"])
+    def test_add_file_source_rejects_sensitive_system_path(
+        self, mock_client, monkeypatch, directory
+    ):
         monkeypatch.delenv("NOTEBOOKLM_ALLOWED_FILE_DIRS", raising=False)
 
         with pytest.raises(ValidationError, match="Refusing to read"):
-            add_source(mock_client, "nb-1", "file", file_path="/etc/notes.txt")
+            add_source(mock_client, "nb-1", "file", file_path=f"{directory}/notes.txt")
+
+        mock_client.add_file.assert_not_called()
+
+    @pytest.mark.skipif(os.name != "nt", reason="Windows paths")
+    @pytest.mark.parametrize("directory", ["/etc", "/proc", "/sys", "/dev"])
+    def test_add_file_source_allows_posix_system_names_on_windows(
+        self, mock_client, monkeypatch, directory
+    ):
+        monkeypatch.delenv("NOTEBOOKLM_ALLOWED_FILE_DIRS", raising=False)
+        path = Path(directory, "notes.txt").resolve()
+
+        add_source(mock_client, "nb-1", "file", file_path=str(path))
+
+        assert mock_client.add_file.call_args.args[1] == str(path)
+
+    @pytest.mark.skipif(os.name != "nt", reason="Windows paths")
+    def test_add_file_source_rejects_system32_on_windows(self, mock_client, monkeypatch):
+        monkeypatch.delenv("NOTEBOOKLM_ALLOWED_FILE_DIRS", raising=False)
+        path = Path(os.environ["SYSTEMROOT"], "System32", "notes.txt")
+
+        with pytest.raises(ValidationError, match="sensitive system directory"):
+            add_source(mock_client, "nb-1", "file", file_path=str(path))
 
         mock_client.add_file.assert_not_called()
 

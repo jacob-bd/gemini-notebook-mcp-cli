@@ -6,6 +6,7 @@ from rich.text import Text
 
 from notebooklm_tools.cli.utils import make_console
 from notebooklm_tools.services import smart_select as smart_select_service
+from notebooklm_tools.services.aliases import get_alias_manager
 from notebooklm_tools.services.errors import ServiceError
 
 console = make_console()
@@ -26,6 +27,7 @@ def tag_add(
 ) -> None:
     """Add tags to a notebook."""
     try:
+        notebook_id = get_alias_manager().resolve(notebook_id)
         tag_list = [t.strip() for t in tags.split(",") if t.strip()]
         result = smart_select_service.tag_add(notebook_id, tag_list, title)
         console.print(
@@ -45,6 +47,7 @@ def tag_remove(
 ) -> None:
     """Remove tags from a notebook."""
     try:
+        notebook_id = get_alias_manager().resolve(notebook_id)
         tag_list = [t.strip() for t in tags.split(",") if t.strip()]
         result = smart_select_service.tag_remove(notebook_id, tag_list)
         if result["tags"]:

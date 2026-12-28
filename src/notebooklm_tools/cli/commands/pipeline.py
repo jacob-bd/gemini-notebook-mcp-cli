@@ -5,6 +5,7 @@ from rich.table import Table
 
 from notebooklm_tools.cli.utils import make_console
 from notebooklm_tools.services import pipeline as pipeline_service
+from notebooklm_tools.services.aliases import get_alias_manager
 from notebooklm_tools.services.errors import ServiceError
 
 console = make_console()
@@ -25,6 +26,7 @@ def pipeline_run(
     from notebooklm_tools.cli.utils import get_client
 
     try:
+        notebook_id = get_alias_manager().resolve(notebook_id)
         client = get_client()
         variables = {}
         if input_url:

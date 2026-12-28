@@ -48,15 +48,19 @@ _SENSITIVE_FILES_LOWER = frozenset(entry.lower() for entry in _SENSITIVE_FILES)
 def _blocked_system_roots() -> tuple[Path, ...]:
     """Return OS system directories that local file uploads must never read."""
     roots: list[Path] = [
-        Path("/etc"),
-        Path("/private/etc"),
-        Path("/proc"),
-        Path("/sys"),
-        Path("/dev"),
-        Path("/Library/Keychains"),
         get_home_dir() / "Library" / "Keychains",
         get_storage_dir(),
     ]
+    if os.name != "nt":
+        # On Windows these would resolve to ordinary folders such as C:\dev.
+        roots += [
+            Path("/etc"),
+            Path("/private/etc"),
+            Path("/proc"),
+            Path("/sys"),
+            Path("/dev"),
+            Path("/Library/Keychains"),
+        ]
     if system_root := os.environ.get("SYSTEMROOT"):
         roots.append(Path(system_root) / "System32")
     return tuple(roots)

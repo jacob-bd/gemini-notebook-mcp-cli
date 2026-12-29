@@ -19,7 +19,7 @@ def collection_list() -> ResultDict:
 
 
 @logged_tool()
-def collection_create(name: str, notebook_ids: list[str] = None) -> ResultDict:
+def collection_create(name: str, notebook_ids: list[str] | None = None) -> ResultDict:
     """Create a new collection.
 
     Args:
@@ -38,7 +38,7 @@ def collection_create(name: str, notebook_ids: list[str] = None) -> ResultDict:
 
 @logged_tool()
 def collection_edit(
-    collection_id: str, name: str = None, notebook_ids: list[str] = None
+    collection_id: str, name: str | None = None, notebook_ids: list[str] | None = None
 ) -> ResultDict:
     """Edit an existing collection's name and/or list of notebooks.
 

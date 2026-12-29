@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **MCP collections.** `collection_create` and `collection_edit` now accept `null` for optional fields. When editing a collection, `null` leaves the name or notebook list unchanged. An empty list still removes all notebooks from the collection without deleting them.
+
+### Changed
+
+- **Release automation.** Updated the GitHub action that uploads the desktop extension from 3.0.6 to 3.1.1.
+
+### Credits
+
+Thanks to [@vishalhabib99](https://github.com/vishalhabib99) for fixing optional collection fields ([#465](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/465)). Dependabot supplied the release workflow update ([#466](https://github.com/jacob-bd/gemini-notebook-mcp-cli/pull/466)).
+
 ## [0.21.5] - 2026-12-28
 
 ### Fixed

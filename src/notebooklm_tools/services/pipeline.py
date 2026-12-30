@@ -8,7 +8,7 @@ from typing import Any
 import yaml
 
 from ..core.client import NotebookLMClient
-from ..utils.config import get_storage_dir
+from ..utils.config import get_default_language, get_storage_dir
 from . import chat as chat_service
 from . import notebooks as notebooks_service
 from . import sources as sources_service
@@ -306,7 +306,7 @@ def _execute_step(
             audio_length=params.get("audio_length", "default"),
             report_format=params.get("report_format", "Briefing Doc"),
             custom_prompt=params.get("custom_prompt", ""),
-            language=params.get("language", "en"),
+            language=params.get("language") or get_default_language(),
         )
 
     elif action == "notebook_create":

@@ -278,6 +278,26 @@ class TestPipelineRun:
         assert result["succeeded"] == 3
         assert mock_studio.create_artifact.call_count == 3
 
+    @patch("notebooklm_tools.services.pipeline.studio_service")
+    def test_run_studio_uses_the_default_language_unless_the_step_has_one(
+        self, mock_studio, mock_client, pipelines_dir, monkeypatch
+    ):
+        monkeypatch.setenv("NOTEBOOKLM_HL", "fr")
+        pipeline_create(
+            "languages",
+            "desc",
+            [
+                {"action": "studio_create", "params": {"artifact_type": "audio"}},
+                {
+                    "action": "studio_create",
+                    "params": {"artifact_type": "audio", "language": "de"},
+                },
+            ],
+        )
+        pipeline_run(mock_client, "nb-001", "languages", confirm=True)
+        languages = [call.kwargs["language"] for call in mock_studio.create_artifact.call_args_list]
+        assert languages == ["fr", "de"]
+
     def test_inspect_pipeline_confirmation_reports_studio_steps(self, pipelines_dir):
         preview = inspect_pipeline_confirmation("ingest-and-podcast")
         assert preview["requires_confirmation"] is True

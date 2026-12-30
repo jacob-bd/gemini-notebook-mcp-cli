@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from ..core.client import NotebookLMClient
+from ..utils.config import get_default_language
 from . import chat as chat_service
 from . import notebooks as notebooks_service
 from . import sources as sources_service
@@ -297,6 +298,8 @@ def batch_studio(
         return {"operation": "batch_studio", "items": [], "total": 0, "succeeded": 0, "failed": 0}
 
     def studio_fn(nb_id, nb_title):
-        return studio_service.create_artifact(client, nb_id, artifact_type)
+        return studio_service.create_artifact(
+            client, nb_id, artifact_type, language=get_default_language()
+        )
 
     return _run_batch("batch_studio", targets, studio_fn, max_concurrent)

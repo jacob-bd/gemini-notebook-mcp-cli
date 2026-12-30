@@ -132,6 +132,13 @@ class TestBatchStudio:
             assert result["total"] == 2
             assert result["operation"] == "batch_studio"
 
+    def test_studio_uses_the_default_language(self, mock_client, monkeypatch):
+        monkeypatch.setenv("NOTEBOOKLM_HL", "fr")
+        with patch("notebooklm_tools.services.batch.studio_service") as mock_studio:
+            batch_studio(mock_client, "audio", all_notebooks=True, confirm=True)
+        languages = [call.kwargs["language"] for call in mock_studio.create_artifact.call_args_list]
+        assert languages == ["fr", "fr"]
+
     def test_no_targets(self, mock_client):
         mock_client.list_notebooks.return_value = []
         result = batch_studio(mock_client, "audio", all_notebooks=True, confirm=True)
